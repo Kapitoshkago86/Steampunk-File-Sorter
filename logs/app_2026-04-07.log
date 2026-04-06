@@ -1,0 +1,588 @@
+00:17:08.693 | DEBUG    | src.infrastructure.logging:setup_logging:122 | Логирование настроено. Файл: E:\Steampunk\Steampunk\logs\app_{time:YYYY-MM-DD}.log
+00:17:08.944 | INFO     | src.infrastructure.config.app_settings:load:106 | Файл настроек не найден, используются значения по умолчанию.
+00:17:08.944 | DEBUG    | src.infrastructure.config.app_settings:reset:136 | Настройки сброшены к значениям по умолчанию
+00:17:08.969 | INFO     | __main__:main:28 | Запуск FileSorterPro
+00:17:08.985 | INFO     | __main__:main:53 | Стили загружены из styles.qss
+00:17:08.985 | DEBUG    | src.infrastructure.hardware.hardware_info_service:__init__:55 | HardwareInfoService initialized
+00:17:09.055 | DEBUG    | src.presentation.gui.integrated_window:__init__:36 | Initializing IntegratedSorterWindow
+00:17:09.055 | DEBUG    | src.presentation.gui.integrated_window:_update_datetime:615 | Обновление времени: 2026-04-07 00:17:09.055305
+00:17:09.122 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:76 | Window geometry restored
+00:17:09.125 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:82 | Window state restored
+00:17:09.142 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:127 | Window state restored from group 'MainWindow'
+00:17:09.143 | INFO     | src.presentation.gui.integrated_window:__init__:117 | IntegratedSorterWindow инициализировано успешно
+00:17:09.143 | INFO     | __main__:main:75 | Окно отображено, запуск цикла событий
+00:17:09.152 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:17:11.238 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:17:11.269 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:17:17.051 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:17:25.053 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:17:33.056 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:17:37.557 | DEBUG    | src.presentation.gui.utils.window_state:save_window_state:53 | Window state saved to group 'MainWindow'
+00:17:37.564 | INFO     | __main__:main:77 | Приложение завершено с кодом 0
+00:21:14.577 | DEBUG    | src.infrastructure.logging:setup_logging:122 | Логирование настроено. Файл: E:\Steampunk\Steampunk\logs\app_{time:YYYY-MM-DD}.log
+00:21:14.821 | INFO     | src.infrastructure.config.app_settings:load:106 | Файл настроек не найден, используются значения по умолчанию.
+00:21:14.822 | DEBUG    | src.infrastructure.config.app_settings:reset:136 | Настройки сброшены к значениям по умолчанию
+00:21:14.845 | INFO     | __main__:main:28 | Запуск FileSorterPro
+00:21:14.860 | INFO     | __main__:main:53 | Стили загружены из styles.qss
+00:21:14.860 | DEBUG    | src.infrastructure.hardware.hardware_info_service:__init__:55 | HardwareInfoService initialized
+00:21:14.932 | DEBUG    | src.presentation.gui.integrated_window:__init__:36 | Initializing IntegratedSorterWindow
+00:21:14.932 | DEBUG    | src.presentation.gui.integrated_window:_update_datetime:615 | Обновление времени: 2026-04-07 00:21:14.932278
+00:21:15.007 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:76 | Window geometry restored
+00:21:15.009 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:82 | Window state restored
+00:21:15.026 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:127 | Window state restored from group 'MainWindow'
+00:21:15.027 | INFO     | src.presentation.gui.integrated_window:__init__:117 | IntegratedSorterWindow инициализировано успешно
+00:21:15.027 | INFO     | __main__:main:75 | Окно отображено, запуск цикла событий
+00:21:15.035 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:21:16.976 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:21:17.006 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:21:22.929 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:21:30.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:21:37.198 | DEBUG    | src.presentation.gui.utils.window_state:save_window_state:53 | Window state saved to group 'MainWindow'
+00:21:37.204 | INFO     | __main__:main:77 | Приложение завершено с кодом 0
+00:29:21.631 | DEBUG    | src.infrastructure.logging:setup_logging:122 | Логирование настроено. Файл: E:\Steampunk\Steampunk\logs\app_{time:YYYY-MM-DD}.log
+00:29:21.881 | INFO     | src.infrastructure.config.app_settings:load:106 | Файл настроек не найден, используются значения по умолчанию.
+00:29:21.881 | DEBUG    | src.infrastructure.config.app_settings:reset:136 | Настройки сброшены к значениям по умолчанию
+00:29:21.905 | INFO     | __main__:main:28 | Запуск FileSorterPro
+00:29:21.920 | INFO     | __main__:main:53 | Стили загружены из styles.qss
+00:29:21.921 | DEBUG    | src.infrastructure.hardware.hardware_info_service:__init__:55 | HardwareInfoService initialized
+00:29:21.992 | DEBUG    | src.presentation.gui.integrated_window:__init__:36 | Initializing IntegratedSorterWindow
+00:29:21.992 | DEBUG    | src.presentation.gui.integrated_window:_update_datetime:615 | Обновление времени: 2026-04-07 00:29:21.992957
+00:29:22.064 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:76 | Window geometry restored
+00:29:22.066 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:82 | Window state restored
+00:29:22.082 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:127 | Window state restored from group 'MainWindow'
+00:29:22.083 | INFO     | src.presentation.gui.integrated_window:__init__:117 | IntegratedSorterWindow инициализировано успешно
+00:29:22.083 | INFO     | __main__:main:75 | Окно отображено, запуск цикла событий
+00:29:22.091 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:29:24.140 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:29:24.169 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:29:29.996 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:29:37.995 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:29:42.777 | DEBUG    | src.presentation.gui.utils.window_state:save_window_state:53 | Window state saved to group 'MainWindow'
+00:29:42.783 | INFO     | __main__:main:77 | Приложение завершено с кодом 0
+00:44:38.582 | DEBUG    | src.infrastructure.logging:setup_logging:122 | Логирование настроено. Файл: E:\Steampunk\Steampunk\logs\app_{time:YYYY-MM-DD}.log
+00:44:38.827 | INFO     | src.infrastructure.config.app_settings:load:106 | Файл настроек не найден, используются значения по умолчанию.
+00:44:38.827 | DEBUG    | src.infrastructure.config.app_settings:reset:136 | Настройки сброшены к значениям по умолчанию
+00:44:38.851 | INFO     | __main__:main:28 | Запуск FileSorterPro
+00:44:38.867 | INFO     | __main__:main:53 | Стили загружены из styles.qss
+00:44:38.867 | DEBUG    | src.infrastructure.hardware.hardware_info_service:__init__:55 | HardwareInfoService initialized
+00:44:38.938 | DEBUG    | src.presentation.gui.integrated_window:__init__:36 | Initializing IntegratedSorterWindow
+00:44:38.938 | DEBUG    | src.presentation.gui.integrated_window:_update_datetime:615 | Обновление времени: 2026-04-07 00:44:38.938312
+00:44:39.004 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:76 | Window geometry restored
+00:44:39.006 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:82 | Window state restored
+00:44:39.024 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:127 | Window state restored from group 'MainWindow'
+00:44:39.024 | INFO     | src.presentation.gui.integrated_window:__init__:117 | IntegratedSorterWindow инициализировано успешно
+00:44:39.024 | INFO     | __main__:main:75 | Окно отображено, запуск цикла событий
+00:44:39.032 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:44:41.220 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:44:41.251 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:44:46.931 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:44:54.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:45:02.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:45:08.866 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:45:10.828 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:45:10.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:45:18.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:45:26.928 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:45:34.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:45:38.865 | DEBUG    | src.presentation.gui.integrated_window:_update_datetime:615 | Обновление времени: 2026-04-07 00:45:38.865116
+00:45:38.865 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:45:40.809 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:45:42.933 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:45:50.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:45:58.927 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:46:06.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:46:08.869 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:46:10.813 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:46:14.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:46:25.870 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:46:30.373 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:46:32.316 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:46:32.338 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:46:32.338 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:46:32.437 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:46:37.160 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:46:39.105 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+00:46:39.170 | DEBUG    | src.presentation.gui.integrated_window:_update_datetime:615 | Обновление времени: 2026-04-07 00:46:39.170787
+00:46:39.171 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:46:39.171 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:46:39.209 | DEBUG    | src.presentation.gui.integrated_window:_start_scan:168 | _start_scan called
+00:46:39.209 | DEBUG    | src.presentation.gui.integrated_window:_start_scan:184 | Starting scan with source: D:/Тест сортировки
+00:46:39.210 | DEBUG    | src.presentation.gui.integrated_window:_on_operation_started:413 | _on_operation_started called
+00:46:39.210 | DEBUG    | src.infrastructure.hardware.hardware_info_service:stop:143 | HardwareInfoService stopped
+00:46:39.211 | DEBUG    | src.infrastructure.services.file_sorting_service:_start_operation:187 | Operation started: mode=scan
+00:46:39.211 | DEBUG    | src.infrastructure.services.file_sorting_service:run:58 | FileSortingWorker.run: mode=scan, source=D:/Тест сортировки, thread=<PyQt6.QtCore.QThread object at 0x000001E981292850>
+00:46:39.212 | DEBUG    | logging:callHandlers:1737 | Начинаем сканирование (многопоточное): D:\Тест сортировки, кэш=вкл
+00:46:39.215 | DEBUG    | logging:callHandlers:1737 | Обнаружено 930 файлов для обработки
+00:46:39.243 | DEBUG    | logging:callHandlers:1737 | ScanCache инициализирован: E:\Steampunk\Steampunk\cache\345034f37da2\scan_cache.db
+00:46:39.244 | DEBUG    | logging:callHandlers:1737 | Инвалидировано устаревших записей из кэша
+00:46:39.245 | DEBUG    | logging:callHandlers:1737 | Кэш инвалидирован для D:\Тест сортировки
+00:46:39.245 | INFO     | logging:callHandlers:1737 | Обработка: многопоточная, потоков=12, файлов=930
+00:46:39.269 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+00:46:39.321 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.335 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.337 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.382 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.383 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.409 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.418 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.424 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.450 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.451 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.453 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.479 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.506 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.524 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.552 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.567 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.591 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.598 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.624 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.645 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.662 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.752 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.782 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.789 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:39.996 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:39.996 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:39.997 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:39.997 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:39.997 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:39.998 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:39.998 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:39.999 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x01\x01\x01\x01\x01'
+00:46:39.999 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:39.999 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.000 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.002 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.004 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.004 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.005 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.006 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.009 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.009 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.010 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.011 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.018 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.019 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.019 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.019 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.020 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.026 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.027 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.027 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x01\x01\x02\x01\x01'
+00:46:40.027 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.028 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x01\x01\x01\x01\x01'
+00:46:40.028 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.029 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x01\x01\x01\x01\x01'
+00:46:40.030 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.030 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.030 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.030 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.031 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.031 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.032 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.032 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.035 | WARNING  | logging:callHandlers:1737 | File format not recognized.
+00:46:40.036 | WARNING  | logging:callHandlers:1737 | File format not recognized.
+00:46:40.036 | WARNING  | logging:callHandlers:1737 | File format not recognized.
+00:46:40.037 | WARNING  | logging:callHandlers:1737 | File format not recognized.
+00:46:40.038 | WARNING  | logging:callHandlers:1737 | File format not recognized.
+00:46:40.038 | WARNING  | logging:callHandlers:1737 | File format not recognized.
+00:46:40.040 | WARNING  | logging:callHandlers:1737 | File format not recognized.
+00:46:40.105 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:40.108 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.109 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.116 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.116 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.117 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.118 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.118 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.118 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.119 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.119 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE1 data[6:10]=b'Exif'
+00:46:40.120 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x2
+00:46:40.120 | DEBUG    | logging:callHandlers:1737 |   APP1 at base 0x2
+00:46:40.120 | DEBUG    | logging:callHandlers:1737 |   Length: 0x0 0xCA
+00:46:40.121 | DEBUG    | logging:callHandlers:1737 |   Code: b'Exif'
+00:46:40.121 | DEBUG    | logging:callHandlers:1737 |   Decrement base by 2 to get to pre-segment header (for compatibility with later code)
+00:46:40.121 | DEBUG    | logging:callHandlers:1737 | Endian format is M (Motorola)
+00:46:40.121 | DEBUG    | logging:callHandlers:1737 | IFD 0 (Image) at offset 8:
+00:46:40.121 | DEBUG    | logging:callHandlers:1737 |  ImageWidth: (0x0100) Long=3136 @ 18
+00:46:40.122 | DEBUG    | logging:callHandlers:1737 |  ImageLength: (0x0101) Long=3136 @ 30
+00:46:40.122 | DEBUG    | logging:callHandlers:1737 |  ExifOffset: (0x8769) Long=74 @ 42
+00:46:40.122 | DEBUG    | logging:callHandlers:1737 |  Orientation: (0x0112) Short=0 @ 54
+00:46:40.124 | DEBUG    | logging:callHandlers:1737 | GPS SubIFD at offset 92:
+00:46:40.125 | DEBUG    | logging:callHandlers:1737 |  GPSLatitude: (0x0002) Ratio=[59, 59, 20] @ 146
+00:46:40.126 | DEBUG    | logging:callHandlers:1737 |  GPSLatitudeRef: (0x0001) ASCII=N @ 114
+00:46:40.126 | DEBUG    | logging:callHandlers:1737 |  GPSLongitudeRef: (0x0003) ASCII=E @ 126
+00:46:40.127 | DEBUG    | logging:callHandlers:1737 |  GPSLongitude: (0x0004) Ratio=[30, 22, 39] @ 170
+00:46:40.127 | DEBUG    | logging:callHandlers:1737 |  GPSInfo: (0x8825) Long=92 @ 66
+00:46:40.128 | DEBUG    | logging:callHandlers:1737 | Exif SubIFD at offset 74:
+00:46:40.128 | DEBUG    | logging:callHandlers:1737 |  LightSource: (0x9208) Long=Unknown @ 84
+00:46:40.130 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.131 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.131 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.132 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.133 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.134 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.135 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.136 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.148 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.149 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.149 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.149 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.149 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.150 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.150 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.150 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.151 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.151 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.151 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.151 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.152 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.152 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.152 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.153 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.155 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.155 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.155 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.155 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.155 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.156 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.157 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.158 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.158 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.158 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.158 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.158 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.159 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.159 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.160 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.160 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\t\t\t\t\t'
+00:46:40.161 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.161 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.161 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.163 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.163 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.164 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.165 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.166 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.166 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.167 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.167 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.168 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.168 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE1 data[6:10]=b'Exif'
+00:46:40.170 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.172 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.172 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.179 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.180 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x2
+00:46:40.180 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.180 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.181 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.181 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.181 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.182 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.182 | DEBUG    | logging:callHandlers:1737 |   APP1 at base 0x2
+00:46:40.182 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.183 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.183 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.184 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.184 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE1 data[6:10]=b'Exif'
+00:46:40.185 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x02\x02\x02\x02\x02'
+00:46:40.185 | DEBUG    | logging:callHandlers:1737 |   Length: 0x0 0xCA
+00:46:40.185 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.185 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.186 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.186 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\t\t\t\t\t'
+00:46:40.187 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x2
+00:46:40.187 | DEBUG    | logging:callHandlers:1737 |   Code: b'Exif'
+00:46:40.188 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.188 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.189 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.189 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.190 | DEBUG    | logging:callHandlers:1737 |   APP1 at base 0x2
+00:46:40.190 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.190 | DEBUG    | logging:callHandlers:1737 |   Decrement base by 2 to get to pre-segment header (for compatibility with later code)
+00:46:40.190 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.191 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.192 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.192 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.195 | DEBUG    | logging:callHandlers:1737 |   Length: 0x0 0xCA
+00:46:40.196 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.196 | DEBUG    | logging:callHandlers:1737 | Endian format is M (Motorola)
+00:46:40.197 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.197 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.199 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.199 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.199 | DEBUG    | logging:callHandlers:1737 |   Code: b'Exif'
+00:46:40.201 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.208 | DEBUG    | logging:callHandlers:1737 | IFD 0 (Image) at offset 8:
+00:46:40.209 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.210 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.211 | DEBUG    | logging:callHandlers:1737 |   Decrement base by 2 to get to pre-segment header (for compatibility with later code)
+00:46:40.219 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.220 | DEBUG    | logging:callHandlers:1737 |  ImageWidth: (0x0100) Long=1787 @ 18
+00:46:40.221 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.222 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x06\x06\x06\x06\x06'
+00:46:40.222 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.224 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.225 | DEBUG    | logging:callHandlers:1737 | Endian format is M (Motorola)
+00:46:40.226 | DEBUG    | src.presentation.gui.integrated_window:_update_category_stats:561 | Updating category stats: 2 categories
+00:46:40.227 | DEBUG    | logging:callHandlers:1737 |  ImageLength: (0x0101) Long=1787 @ 30
+00:46:40.233 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.239 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.240 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.241 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.242 | DEBUG    | logging:callHandlers:1737 | IFD 0 (Image) at offset 8:
+00:46:40.242 | DEBUG    | logging:callHandlers:1737 |  ExifOffset: (0x8769) Long=74 @ 42
+00:46:40.244 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.244 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.245 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.245 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE1 data[6:10]=b'Exif'
+00:46:40.246 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.246 | DEBUG    | logging:callHandlers:1737 |  ImageWidth: (0x0100) Long=3121 @ 18
+00:46:40.248 | DEBUG    | logging:callHandlers:1737 |  Orientation: (0x0112) Short=0 @ 54
+00:46:40.250 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.250 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.252 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.255 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x2
+00:46:40.262 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:40.263 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE1 data[6:10]=b'Exif'
+00:46:40.264 | DEBUG    | logging:callHandlers:1737 |  ImageLength: (0x0101) Long=3121 @ 30
+00:46:40.272 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.273 | DEBUG    | logging:callHandlers:1737 | GPS SubIFD at offset 92:
+00:46:40.273 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.273 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.274 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.275 | DEBUG    | logging:callHandlers:1737 |   APP1 at base 0x2
+00:46:40.275 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x2
+00:46:40.276 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.277 | DEBUG    | logging:callHandlers:1737 |  ExifOffset: (0x8769) Long=74 @ 42
+00:46:40.278 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.279 | DEBUG    | logging:callHandlers:1737 |  GPSLatitude: (0x0002) Ratio=[60, 0, 43] @ 146
+00:46:40.284 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.286 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.286 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.287 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.287 | DEBUG    | logging:callHandlers:1737 |   Length: 0x0 0xCA
+00:46:40.287 | DEBUG    | logging:callHandlers:1737 |   APP1 at base 0x2
+00:46:40.287 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE1 data[6:10]=b'Exif'
+00:46:40.288 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.288 | DEBUG    | logging:callHandlers:1737 |  Orientation: (0x0112) Short=0 @ 54
+00:46:40.288 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.289 | DEBUG    | logging:callHandlers:1737 |  GPSLatitudeRef: (0x0001) ASCII=N @ 114
+00:46:40.289 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.290 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.290 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.290 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE1 data[6:10]=b'Exif'
+00:46:40.296 | DEBUG    | logging:callHandlers:1737 |   Code: b'Exif'
+00:46:40.298 | DEBUG    | logging:callHandlers:1737 |   Length: 0x0 0xCA
+00:46:40.303 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x2
+00:46:40.306 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.308 | DEBUG    | logging:callHandlers:1737 | GPS SubIFD at offset 92:
+00:46:40.309 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.310 | DEBUG    | logging:callHandlers:1737 |  GPSLongitudeRef: (0x0003) ASCII=E @ 126
+00:46:40.311 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.312 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.313 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.321 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x2
+00:46:40.321 | DEBUG    | logging:callHandlers:1737 |   Decrement base by 2 to get to pre-segment header (for compatibility with later code)
+00:46:40.322 | DEBUG    | logging:callHandlers:1737 |   Code: b'Exif'
+00:46:40.322 | DEBUG    | logging:callHandlers:1737 |   APP1 at base 0x2
+00:46:40.324 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.324 | DEBUG    | logging:callHandlers:1737 |  GPSLatitude: (0x0002) Ratio=[59, 55, 51] @ 146
+00:46:40.325 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.326 | DEBUG    | logging:callHandlers:1737 |  GPSLongitude: (0x0004) Ratio=[30, 16, 51] @ 170
+00:46:40.327 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.328 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.329 | DEBUG    | logging:callHandlers:1737 |   APP1 at base 0x2
+00:46:40.330 | DEBUG    | logging:callHandlers:1737 | Endian format is M (Motorola)
+00:46:40.331 | DEBUG    | logging:callHandlers:1737 |   Decrement base by 2 to get to pre-segment header (for compatibility with later code)
+00:46:40.331 | DEBUG    | logging:callHandlers:1737 |   Length: 0x0 0xCA
+00:46:40.339 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.344 | DEBUG    | logging:callHandlers:1737 |  GPSLatitudeRef: (0x0001) ASCII=N @ 114
+00:46:40.346 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.354 | DEBUG    | logging:callHandlers:1737 |  GPSInfo: (0x8825) Long=92 @ 66
+00:46:40.354 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.355 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.355 | DEBUG    | logging:callHandlers:1737 |   Length: 0x0 0xCA
+00:46:40.355 | DEBUG    | logging:callHandlers:1737 | IFD 0 (Image) at offset 8:
+00:46:40.356 | DEBUG    | logging:callHandlers:1737 | Endian format is M (Motorola)
+00:46:40.356 | DEBUG    | logging:callHandlers:1737 |   Code: b'Exif'
+00:46:40.356 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.356 | DEBUG    | logging:callHandlers:1737 |  GPSLongitudeRef: (0x0003) ASCII=E @ 126
+00:46:40.356 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.356 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 | Exif SubIFD at offset 74:
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 |   Code: b'Exif'
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 |  ImageWidth: (0x0100) Long=3136 @ 18
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 | IFD 0 (Image) at offset 8:
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 |   Decrement base by 2 to get to pre-segment header (for compatibility with later code)
+00:46:40.357 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.358 | DEBUG    | logging:callHandlers:1737 |  GPSLongitude: (0x0004) Ratio=[30, 26, 15] @ 170
+00:46:40.358 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\t\t\t\t\t'
+00:46:40.358 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.358 | DEBUG    | logging:callHandlers:1737 |  LightSource: (0x9208) Long=Unknown @ 84
+00:46:40.358 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\t\t\t\t\t'
+00:46:40.359 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x02\x02\x02\x02\x02'
+00:46:40.359 | DEBUG    | logging:callHandlers:1737 |   Decrement base by 2 to get to pre-segment header (for compatibility with later code)
+00:46:40.359 | DEBUG    | logging:callHandlers:1737 |  ImageLength: (0x0101) Long=3920 @ 30
+00:46:40.360 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.360 | DEBUG    | logging:callHandlers:1737 |  ImageWidth: (0x0100) Long=3136 @ 18
+00:46:40.360 | DEBUG    | logging:callHandlers:1737 | Endian format is M (Motorola)
+00:46:40.361 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.362 | DEBUG    | logging:callHandlers:1737 |  GPSInfo: (0x8825) Long=92 @ 66
+00:46:40.362 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.362 | DEBUG    | logging:callHandlers:1737 | Endian format is M (Motorola)
+00:46:40.362 | DEBUG    | logging:callHandlers:1737 |  ExifOffset: (0x8769) Long=74 @ 42
+00:46:40.363 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.363 | DEBUG    | logging:callHandlers:1737 |  ImageLength: (0x0101) Long=3920 @ 30
+00:46:40.364 | DEBUG    | logging:callHandlers:1737 | IFD 0 (Image) at offset 8:
+00:46:40.364 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x02\x02\x02\x02\x02'
+00:46:40.364 | DEBUG    | logging:callHandlers:1737 | Exif SubIFD at offset 74:
+00:46:40.365 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.366 | DEBUG    | logging:callHandlers:1737 | IFD 0 (Image) at offset 8:
+00:46:40.370 | DEBUG    | logging:callHandlers:1737 |  Orientation: (0x0112) Short=0 @ 54
+00:46:40.374 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.374 | DEBUG    | logging:callHandlers:1737 |  ExifOffset: (0x8769) Long=74 @ 42
+00:46:40.375 | DEBUG    | logging:callHandlers:1737 |  ImageWidth: (0x0100) Long=3136 @ 18
+00:46:40.376 | DEBUG    | logging:callHandlers:1737 |  LightSource: (0x9208) Long=Unknown @ 84
+00:46:40.384 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.384 | DEBUG    | logging:callHandlers:1737 |  ImageWidth: (0x0100) Long=3000 @ 18
+00:46:40.385 | DEBUG    | logging:callHandlers:1737 | GPS SubIFD at offset 92:
+00:46:40.392 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.393 | DEBUG    | logging:callHandlers:1737 |  Orientation: (0x0112) Short=0 @ 54
+00:46:40.394 | DEBUG    | logging:callHandlers:1737 |  ImageLength: (0x0101) Long=3920 @ 30
+00:46:40.395 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.396 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.396 | DEBUG    | logging:callHandlers:1737 |  ImageLength: (0x0101) Long=3750 @ 30
+00:46:40.397 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.406 | DEBUG    | logging:callHandlers:1737 |  GPSLatitude: (0x0002) Ratio=[60, 0, 42] @ 146
+00:46:40.407 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.415 | DEBUG    | logging:callHandlers:1737 | GPS SubIFD at offset 92:
+00:46:40.415 | DEBUG    | logging:callHandlers:1737 |  ExifOffset: (0x8769) Long=74 @ 42
+00:46:40.416 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.417 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.419 | DEBUG    | logging:callHandlers:1737 |  ExifOffset: (0x8769) Long=74 @ 42
+00:46:40.420 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.420 | DEBUG    | logging:callHandlers:1737 |  GPSLatitudeRef: (0x0001) ASCII=N @ 114
+00:46:40.420 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.423 | DEBUG    | logging:callHandlers:1737 |  GPSLatitude: (0x0002) Ratio=[59, 52, 31] @ 146
+00:46:40.424 | DEBUG    | logging:callHandlers:1737 |  Orientation: (0x0112) Short=0 @ 54
+00:46:40.425 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.425 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.426 | DEBUG    | logging:callHandlers:1737 |  Orientation: (0x0112) Short=0 @ 54
+00:46:40.434 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.436 | DEBUG    | logging:callHandlers:1737 |  GPSLongitudeRef: (0x0003) ASCII=E @ 126
+00:46:40.437 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.437 | DEBUG    | logging:callHandlers:1737 |  GPSLatitudeRef: (0x0001) ASCII=N @ 114
+00:46:40.438 | DEBUG    | logging:callHandlers:1737 | GPS SubIFD at offset 92:
+00:46:40.440 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.442 | DEBUG    | logging:callHandlers:1737 | GPS SubIFD at offset 92:
+00:46:40.446 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.447 | DEBUG    | logging:callHandlers:1737 |  GPSLongitude: (0x0004) Ratio=[30, 16, 53] @ 170
+00:46:40.455 | DEBUG    | logging:callHandlers:1737 |  GPSLongitudeRef: (0x0003) ASCII=E @ 126
+00:46:40.456 | DEBUG    | logging:callHandlers:1737 |  GPSLatitude: (0x0002) Ratio=[59, 51, 2] @ 146
+00:46:40.457 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.458 | DEBUG    | logging:callHandlers:1737 |  GPSLatitude: (0x0002) Ratio=[60, 0, 42] @ 146
+00:46:40.467 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.468 | DEBUG    | logging:callHandlers:1737 |  GPSInfo: (0x8825) Long=92 @ 66
+00:46:40.468 | DEBUG    | logging:callHandlers:1737 |  GPSLongitude: (0x0004) Ratio=[30, 17, 32] @ 170
+00:46:40.470 | DEBUG    | logging:callHandlers:1737 |  GPSLatitudeRef: (0x0001) ASCII=N @ 114
+00:46:40.470 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.472 | DEBUG    | logging:callHandlers:1737 |  GPSLatitudeRef: (0x0001) ASCII=N @ 114
+00:46:40.473 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.482 | DEBUG    | logging:callHandlers:1737 | Exif SubIFD at offset 74:
+00:46:40.490 | DEBUG    | logging:callHandlers:1737 |  GPSInfo: (0x8825) Long=92 @ 66
+00:46:40.491 | DEBUG    | logging:callHandlers:1737 |  GPSLongitudeRef: (0x0003) ASCII=E @ 126
+00:46:40.492 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.493 | DEBUG    | logging:callHandlers:1737 |  GPSLongitudeRef: (0x0003) ASCII=E @ 126
+00:46:40.494 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.495 | DEBUG    | logging:callHandlers:1737 |  LightSource: (0x9208) Long=Unknown @ 84
+00:46:40.498 | DEBUG    | logging:callHandlers:1737 | Exif SubIFD at offset 74:
+00:46:40.500 | DEBUG    | logging:callHandlers:1737 |  GPSLongitude: (0x0004) Ratio=[30, 12, 46] @ 170
+00:46:40.500 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\t\t\t\t\t'
+00:46:40.502 | DEBUG    | logging:callHandlers:1737 |  GPSLongitude: (0x0004) Ratio=[30, 16, 52] @ 170
+00:46:40.504 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\t\t\t\t\t'
+00:46:40.512 | DEBUG    | logging:callHandlers:1737 |  LightSource: (0x9208) Long=Unknown @ 84
+00:46:40.513 | DEBUG    | logging:callHandlers:1737 |  GPSInfo: (0x8825) Long=92 @ 66
+00:46:40.514 | DEBUG    | logging:callHandlers:1737 |  GPSInfo: (0x8825) Long=92 @ 66
+00:46:40.516 | DEBUG    | logging:callHandlers:1737 | Exif SubIFD at offset 74:
+00:46:40.517 | DEBUG    | logging:callHandlers:1737 | Exif SubIFD at offset 74:
+00:46:40.519 | DEBUG    | logging:callHandlers:1737 |  LightSource: (0x9208) Long=Unknown @ 84
+00:46:40.520 | DEBUG    | logging:callHandlers:1737 |  LightSource: (0x9208) Long=Unknown @ 84
+00:46:40.528 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:40.530 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:40.574 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.574 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.575 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.576 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.576 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.576 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.576 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.576 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.577 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.578 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.578 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.580 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.580 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.580 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.581 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.581 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\n\n\n\n\n'
+00:46:40.594 | DEBUG    | logging:callHandlers:1737 | Ошибка обработки файла: bad parameter or other API misuse
+00:46:40.595 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.595 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.595 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.596 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.596 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.596 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.596 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.596 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x06\x06\x06\x07\x06'
+00:46:40.596 | DEBUG    | logging:callHandlers:1737 | JPEG format recognized data[0:2]=0xFFD8
+00:46:40.596 | DEBUG    | logging:callHandlers:1737 | data[2]=0xFF data[3]=0xE0 data[6:10]=b'JFIF'
+00:46:40.597 | DEBUG    | logging:callHandlers:1737 |  Length offset is 16
+00:46:40.597 | DEBUG    | logging:callHandlers:1737 |  Added to zero
+00:46:40.597 | DEBUG    | logging:callHandlers:1737 |  Set segment base to 0x14
+00:46:40.597 | DEBUG    | logging:callHandlers:1737 |  Segment base 0x14
+00:46:40.597 | DEBUG    | logging:callHandlers:1737 |   JPEG image data at base 0x14 No more segments are expected.
+00:46:40.597 | DEBUG    | logging:callHandlers:1737 | No EXIF header expected data[2+base]==0xFF and data[6+base:10+base]===Exif (or Duck) Did get 0x0 and b'\x06\x06\x06\x07\x06'
+00:46:40.611 | INFO     | logging:callHandlers:1737 | Отладочная статистика сохранена: E:\Steampunk\Steampunk\debug_categorization.json
+00:46:40.611 | INFO     | logging:callHandlers:1737 | Сканирование завершено: 901 файлов обработано
+00:46:40.640 | DEBUG    | src.presentation.gui.integrated_window:_on_operation_finished:442 | _on_operation_finished called
+00:46:40.640 | DEBUG    | src.infrastructure.hardware.hardware_info_service:start:148 | HardwareInfoService started
+00:46:46.926 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+00:46:51.289 | DEBUG    | src.presentation.gui.utils.window_state:save_window_state:53 | Window state saved to group 'MainWindow'
+00:46:51.296 | INFO     | __main__:main:77 | Приложение завершено с кодом 0
+02:00:08.757 | DEBUG    | src.infrastructure.logging:setup_logging:122 | Логирование настроено. Файл: E:\Steampunk\Steampunk\logs\app_{time:YYYY-MM-DD}.log
+02:00:09.586 | INFO     | src.infrastructure.config.app_settings:load:106 | Файл настроек не найден, используются значения по умолчанию.
+02:00:09.587 | DEBUG    | src.infrastructure.config.app_settings:reset:136 | Настройки сброшены к значениям по умолчанию
+02:00:09.641 | INFO     | __main__:main:28 | Запуск FileSorterPro
+02:00:09.725 | INFO     | __main__:main:53 | Стили загружены из styles.qss
+02:00:09.726 | DEBUG    | src.infrastructure.hardware.hardware_info_service:__init__:55 | HardwareInfoService initialized
+02:00:10.225 | DEBUG    | src.presentation.gui.integrated_window:__init__:36 | Initializing IntegratedSorterWindow
+02:00:10.225 | DEBUG    | src.presentation.gui.integrated_window:_update_datetime:615 | Обновление времени: 2026-04-07 02:00:10.225333
+02:00:10.301 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:76 | Window geometry restored
+02:00:10.303 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:82 | Window state restored
+02:00:10.314 | DEBUG    | src.presentation.gui.utils.window_state:restore_window_state:127 | Window state restored from group 'MainWindow'
+02:00:10.315 | INFO     | src.presentation.gui.integrated_window:__init__:117 | IntegratedSorterWindow инициализировано успешно
+02:00:10.315 | INFO     | __main__:main:75 | Окно отображено, запуск цикла событий
+02:00:10.361 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+02:00:12.743 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+02:00:12.772 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+02:00:18.228 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+02:00:26.222 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+02:00:34.224 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+02:00:39.726 | DEBUG    | src.infrastructure.hardware.hardware_info_service:refresh:117 | Refreshing hardware info...
+02:00:41.706 | DEBUG    | src.infrastructure.hardware.hardware_provider:_collect:474 | WMI temperature: Требуемые права администратора (ожидаемое поведение)
+02:00:42.226 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+02:00:50.223 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+02:00:58.226 | DEBUG    | src.presentation.gui.views.main_window:_update_disk_info:261 | Disk info update error: 'DiskData' object has no attribute 'get'
+02:01:04.656 | DEBUG    | src.infrastructure.logging:setup_logging:122 | Логирование настроено. Файл: E:\Steampunk\Steampunk\logs\app_{time:YYYY-MM-DD}.log
+02:01:04.927 | INFO     | src.infrastructure.config.app_settings:load:106 | Файл настроек не найден, используются значения по умолчанию.
+02:01:04.928 | DEBUG    | src.infrastructure.config.app_settings:reset:136 | Настройки сброшены к значениям по умолчанию
+02:01:04.968 | INFO     | __main__:main:28 | Запуск FileSorterPro
+02:01:04.986 | INFO     | __main__:main:53 | Стили загружены из styles.qss

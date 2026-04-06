@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "E:\Steampunk\Steampunk\src\presentation\gui\views\main_window.py", line 229, in _blink_lamp
+    self.header.blink_lamp(self._lamp_on)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "E:\Steampunk\Steampunk\src\presentation\gui\panels\header_panel.py", line 324, in blink_lamp
+    self.status_lamp.set_state(
+    ^^^^^^^^^^^^^^^^
+AttributeError: 'InteractiveHeaderPanel' object has no attribute 'status_lamp'

@@ -1,0 +1,78 @@
+Размер: 0.77 КБ
+Строк: 38
+═══════════════════════════════════════════════════════════════════════════
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pyinstaller
+
+    - name: Verify icon exists
+      run: |
+        if (-Not (Test-Path "assets/icon.ico")) {
+          Write-Host "ERROR: assets/icon.ico not found!"
+          Write-Host "Using default PyInstaller icon..."
+          exit 0
+        }
+        Write-Host "Icon found, will use it in build step."
+      shell: pwsh
+
+    - name: Build executable
+      run: |
+        $IconArg = ""
+        if (Test-Path "assets/icon.ico") {
+          $IconArg = '--icon=assets/icon.ico'
+        }
+        pyinstaller --onefile --windowed --name "FileSorterPro" $IconArg `
+          --hidden-import send2trash `
+          --hidden-import filetype `
+          --hidden-import puremagic `
+          --hidden-import exifread `
+          --hidden-import psutil `
+          --hidden-import wmi `
+          --hidden-import xxhash `
+          --hidden-import mutagen `
+          --hidden-import pymediainfo `
+          --collect-all src `
+          launchers/gui_app.py
+      shell: pwsh
+
+    - name: Verify build output
+      run: |
+        if (-Not (Test-Path "dist/FileSorterPro.exe")) {
+          Write-Host "ERROR: Build failed, FileSorterPro.exe not found!"
+          exit 1
+        }
+        $Size = (Get-Item "dist/FileSorterPro.exe").Length
+        Write-Host "FileSorterPro.exe size: $([math]::Round($Size/1MB, 1)) MB"
+      shell: pwsh
+
+    - name: Create Release
+      uses: softprops/action-gh-release@v2
+      with:
+        files: dist/FileSorterPro.exe
+        draft: false
+        prerelease: false
+        generate_release_notes: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,377 @@
+/* ═══════════════════════════════════════════════════════════
+   STEAMPUNK STYLESHEET — File Sorter Pro v2.0
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── Основные виджеты ──────────────────────────────────── */
+QMainWindow, QWidget {
+    background: #150c04;
+    color: #d8c090;
+}
+
+QSplitter::handle {
+    background: #2a1808;
+    width: 5px;
+}
+
+QSplitter::handle:hover {
+    background: #6a4010;
+}
+
+QToolTip {
+    background: #1e1006;
+    color: #e8c848;
+    border: 1px solid #6a4808;
+    font-family: Georgia;
+    padding: 4px;
+}
+
+/* ── Скроллбары ───────────────────────────────────────── */
+QScrollBar:vertical {
+    background: #2a1a08;
+    width: 16px;
+    border: 1px solid #5a3808;
+    border-radius: 8px;
+}
+
+QScrollBar::handle:vertical {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #c89020, stop:0.5 #e8b030, stop:1 #c89020);
+    border: 1px solid #8a6010;
+    border-radius: 7px;
+    min-height: 30px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #e8b030, stop:0.5 #f8d040, stop:1 #e8b030);
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+    background: none;
+}
+
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+    background: none;
+}
+
+QScrollBar:horizontal {
+    background: #2a1a08;
+    height: 16px;
+    border: 1px solid #5a3808;
+    border-radius: 8px;
+}
+
+QScrollBar::handle:horizontal {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #c89020, stop:0.5 #e8b030, stop:1 #c89020);
+    border: 1px solid #8a6010;
+    border-radius: 7px;
+    min-width: 30px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #e8b030, stop:0.5 #f8d040, stop:1 #e8b030);
+}
+
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0;
+    background: none;
+}
+
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: none;
+}
+
+/* ── QLineEdit ────────────────────────────────────────── */
+QLineEdit {
+    background: #0d0804;
+    border: 1.5px solid #5a3808;
+    border-radius: 4px;
+    color: #d8c060;
+    font-family: 'Courier New';
+    font-size: 11px;
+    padding: 5px 8px;
+}
+
+QLineEdit:focus {
+    border-color: #c89020;
+}
+
+QLineEdit[error="true"] {
+    color: #ff6060;
+    border-color: #e83010;
+}
+
+/* ── QPushButton ──────────────────────────────────────── */
+QPushButton {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #5a3808, stop:0.4 #8a5810, stop:1 #3a2808);
+    color: #f0d880;
+    border: 1px solid #b08820;
+    border-radius: 4px;
+    padding: 6px 16px;
+    font-weight: bold;
+    font-family: Georgia;
+}
+
+QPushButton:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #8a5810, stop:0.6 #b07820, stop:1 #5a3808);
+}
+
+QPushButton:pressed {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #3a2808, stop:0.4 #5a3808, stop:1 #2a1808);
+}
+
+QPushButton:disabled {
+    background: #2a1808;
+    color: #5a4020;
+    border: 1px solid #3a2808;
+}
+
+/* ── QLabel ───────────────────────────────────────────── */
+QLabel {
+    color: #d8c090;
+    font-family: Georgia;
+    font-size: 11px;
+}
+
+/* ── QTextEdit ────────────────────────────────────────── */
+QTextEdit {
+    background-color: #0d0804;
+    color: #d8c060;
+    border: 1px solid #5a3808;
+    font-family: 'Courier New';
+    font-size: 10px;
+    padding: 8px;
+}
+
+/* ── QGroupBox ────────────────────────────────────────── */
+QGroupBox {
+    font-weight: bold;
+    border: 1px solid #5a3808;
+    border-radius: 4px;
+    margin-top: 0.5em;
+    padding-top: 0.5em;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 5px 0 5px;
+    color: #e8c848;
+}
+
+/* ── QTableWidget ─────────────────────────────────────── */
+QTableWidget {
+    background-color: #0d0804;
+    alternate-background-color: #1a0e04;
+    color: #d8c060;
+    border: 1px solid #5a3808;
+    gridline-color: #2a1808;
+    font-family: 'Courier New';
+    font-size: 10px;
+}
+
+QTableWidget::item {
+    padding: 4px;
+}
+
+QTableWidget::item:selected {
+    background: #6a4010;
+    color: #f8e878;
+}
+
+QHeaderView::section {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #3a2808, stop:1 #2a1808);
+    color: #e8c848;
+    border: 1px solid #5a3808;
+    padding: 6px;
+    font-weight: bold;
+    font-family: Georgia;
+}
+
+/* ── QTabWidget ───────────────────────────────────────── */
+QTabWidget::pane {
+    border: 1px solid #5a3808;
+    border-radius: 4px;
+    background: #150c04;
+}
+
+QTabBar::tab {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #3a2808, stop:1 #2a1808);
+    color: #a08050;
+    border: 1px solid #5a3808;
+    border-bottom-color: #5a3808;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    padding: 8px 16px;
+    font-family: Georgia;
+    font-weight: bold;
+}
+
+QTabBar::tab:selected {
+    background: #5a3808;
+    color: #e8c848;
+    border-bottom-color: #150c04;
+}
+
+QTabBar::tab:hover {
+    background: #6a4010;
+    color: #f8d040;
+}
+
+/* ── QComboBox ────────────────────────────────────────── */
+QComboBox {
+    background: #0d0804;
+    border: 1.5px solid #5a3808;
+    border-radius: 4px;
+    color: #d8c060;
+    font-family: 'Courier New';
+    font-size: 11px;
+    padding: 5px 8px;
+}
+
+QComboBox:hover {
+    border-color: #c89020;
+}
+
+QComboBox::drop-down {
+    border: none;
+    width: 20px;
+}
+
+QComboBox QAbstractItemView {
+    background: #0d0804;
+    color: #d8c060;
+    border: 1px solid #5a3808;
+    selection-background-color: #6a4010;
+}
+
+/* ── QCheckBox ────────────────────────────────────────── */
+QCheckBox {
+    color: #d8c090;
+    font-family: Georgia;
+    spacing: 8px;
+}
+
+QCheckBox::indicator {
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid #5a3808;
+    border-radius: 3px;
+    background: #0d0804;
+}
+
+QCheckBox::indicator:checked {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #c89020, stop:1 #e8b030);
+    border-color: #b08820;
+}
+
+QCheckBox::indicator:hover {
+    border-color: #c89020;
+}
+
+/* ── QSpinBox ─────────────────────────────────────────── */
+QSpinBox {
+    background: #0d0804;
+    border: 1.5px solid #5a3808;
+    border-radius: 4px;
+    color: #d8c060;
+    font-family: 'Courier New';
+    font-size: 11px;
+    padding: 5px 8px;
+}
+
+QSpinBox:focus {
+    border-color: #c89020;
+}
+
+QSpinBox::up-button, QSpinBox::down-button {
+    background: #2a1808;
+    border: 1px solid #5a3808;
+    width: 16px;
+}
+
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {
+    background: #3a2808;
+}
+
+/* ── QProgressBar ─────────────────────────────────────── */
+QProgressBar {
+    background: #0d0804;
+    border: 1px solid #5a3808;
+    border-radius: 4px;
+    text-align: center;
+    color: #e8c848;
+    font-family: 'Courier New';
+    font-weight: bold;
+}
+
+QProgressBar::chunk {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #c89020, stop:0.5 #e8b030, stop:1 #c89020);
+    border-radius: 3px;
+}
+
+/* ── QDialog ──────────────────────────────────────────── */
+QDialog {
+    background-color: #150c04;
+    border: 2px solid #5a3808;
+}
+
+/* ── QMessageBox ──────────────────────────────────────── */
+QMessageBox QLabel {
+    color: #d8c090;
+    font-family: Georgia;
+}
+
+QMessageBox QPushButton {
+    min-width: 80px;
+}
+
+/* ── QFileDialog ──────────────────────────────────────── */
+QFileDialog {
+    background: #150c04;
+}
+
+QFileDialog QLabel {
+    color: #d8c090;
+}
+
+/* ── QMenu ────────────────────────────────────────────── */
+QMenu {
+    background: #1e1006;
+    border: 1px solid #5a3808;
+    color: #d8c090;
+}
+
+QMenu::item {
+    padding: 6px 24px 6px 12px;
+}
+
+QMenu::item:selected {
+    background: #6a4010;
+    color: #f8e878;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: #3a2808;
+    margin: 4px 8px;
+}
+
+/* ── QStatusBar ───────────────────────────────────────── */
+QStatusBar {
+    background: #1e1006;
+    color: #a08050;
+    border-top: 1px solid #5a3808;
+    font-family: 'Courier New';
+    font-size: 10px;
+}
