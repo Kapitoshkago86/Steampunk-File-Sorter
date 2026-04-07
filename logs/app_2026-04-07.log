@@ -591,3 +591,8 @@
 02:43:37.955 | DEBUG    | src.infrastructure.config.app_settings:reset:136 | Настройки сброшены к значениям по умолчанию
 02:43:37.984 | INFO     | __main__:main:28 | Запуск FileSorterPro
 02:43:38.001 | INFO     | __main__:main:53 | Стили загружены из styles.qss
+02:56:27.656 | DEBUG    | src.infrastructure.logging:setup_logging:122 | Логирование настроено. Файл: E:\Steampunk\Steampunk\logs\app_{time:YYYY-MM-DD}.log
+02:56:27.932 | INFO     | src.infrastructure.config.app_settings:load:106 | Файл настроек не найден, используются значения по умолчанию.
+02:56:27.932 | DEBUG    | src.infrastructure.config.app_settings:reset:136 | Настройки сброшены к значениям по умолчанию
+02:56:27.961 | INFO     | __main__:main:28 | Запуск FileSorterPro
+02:56:27.978 | INFO     | __main__:main:53 | Стили загружены из styles.qss
