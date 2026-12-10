@@ -4,19 +4,29 @@
 
 ## Запуск
 
-### Способ 1 — двойной клик (Windows)
-Запустите `E:\Steampunk\run.bat`.
+### Вариант 1 — Готовый EXE для Windows (без установки Python)
+1. Перейдите в раздел релизов: https://github.com/Kapitoshkago86/Steampunk-File-Sorter/releases/latest
+2. Скачайте файл **`FileSorterPro.exe`**.
+3. Запустите его двойным кликом.
 
-### Способ 2 — из терминала (PowerShell / CMD)
+### Вариант 2 — Из исходников Python (для разработки и правок)
+1. Клонируйте репозиторий или скачайте ZIP-архив:
 ```powershell
-cd E:\Steampunk
+git clone https://github.com/Kapitoshkago86/Steampunk-File-Sorter.git
+cd Steampunk-File-Sorter
+```
+2. Установите зависимости (один раз):
+```powershell
+pip install -r requirements.txt
+```
+3. Запустите программу двойным кликом по **`run.bat`** или из терминала:
+```powershell
 python launchers/gui_app.py
 ```
 
-## Установка зависимостей
+Для самостоятельной пересборки `.exe` используйте:
 ```powershell
-cd E:\Steampunk
-pip install -r requirements.txt
+python build_exe.py --clean
 ```
 
 ## Функции

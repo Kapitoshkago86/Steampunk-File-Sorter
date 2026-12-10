@@ -251,8 +251,9 @@ def build_exe(onedir: bool = False, debug: bool = False) -> bool:
         sys.executable, "-m", "PyInstaller",
         "--name", CONFIG["APP_NAME"],
         "--noconfirm",
+        "--paths", ".",
     ]
-    
+
     # Режим сборки
     if onedir:
         cmd.append("--onedir")
@@ -260,7 +261,7 @@ def build_exe(onedir: bool = False, debug: bool = False) -> bool:
     else:
         cmd.append("--onefile")
         print_info("Режим: onefile (один файл)")
-    
+
     # Окно/консоль
     if not debug:
         cmd.append("--windowed")
@@ -268,30 +269,43 @@ def build_exe(onedir: bool = False, debug: bool = False) -> bool:
     else:
         cmd.append("--console")
         print_info("Окно: console (отладка)")
-    
+
     # Иконка
     if CONFIG["ICON_FILE"] and Path(CONFIG["ICON_FILE"]).exists():
         cmd.extend(["--icon", CONFIG["ICON_FILE"]])
         print_info(f"Иконка: {CONFIG['ICON_FILE']}")
-    
+
+    # Ресурсы (иконка, гном, паровоз, стили QSS)
+    sep = ";" if platform.system() == "Windows" else ":"
+    if Path("assets").exists():
+        cmd.extend(["--add-data", f"assets{sep}assets"])
+        print_info("Ресурсы: assets/")
+    qss_file = Path("src/presentation/gui/styles.qss")
+    if qss_file.exists():
+        cmd.extend(["--add-data", f"{qss_file}{sep}src/presentation/gui"])
+        print_info("Стили: styles.qss")
+
     # Скрытые импорты
     hidden_imports = [
         "PyQt6", "PyQt6.QtCore", "PyQt6.QtGui", "PyQt6.QtWidgets",
         "src", "src.version",
         "src.domain", "src.domain.entities", "src.domain.services",
         "src.application", "src.infrastructure", "src.presentation", "src.shared",
+        "src.presentation.gui.widgets.locomotive",
         "src.bootstrap.container",
         "psutil", "loguru", "xxhash", "send2trash", "PIL", "PIL.Image",
+        "filetype", "puremagic", "exifread", "mutagen", "py7zr",
+        "wmi", "pythoncom", "win32com", "cpuinfo", "GPUtil", "pynvml",
     ]
-    
+
     for imp in hidden_imports:
         cmd.extend(["--hidden-import", imp])
-    
+
     # Исключения
     excludes = [
         "tkinter", "matplotlib", "numpy", "pandas", "scipy",
         "IPython", "jupyter", "pytest", "sphinx", "docutils",
-        "email", "html", "xml", "xmlrpc", "unittest",
+        "xmlrpc", "unittest",
     ]
     
     for exc in excludes:
