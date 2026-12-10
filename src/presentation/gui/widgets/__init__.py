@@ -6,16 +6,15 @@
 """
 # Индикаторы прогресса
 from src.presentation.gui.widgets.detailed_train_progress import DetailedSteamLocomotive
-from src.presentation.gui.widgets.percentage_display import PercentageDisplay
 from src.presentation.gui.widgets.steam_progress_bar import SteamProgressBar
 
-# Отображение времени и ETA
-from src.presentation.gui.widgets.steampunk_clock import SteampunkClock
-from src.presentation.gui.widgets.steampunk_eta_display import SteampunkEtaDisplay
+# Отображение времени, процентов и ETA
+from src.presentation.gui.widgets.steampunk_percent_widget import SteampunkPercentWidget
+from src.presentation.gui.widgets.steampunk_eta_widget import SteampunkEtaWidget
+from src.presentation.gui.widgets.steampunk_datetime_widget import SteampunkDateTimeWidget
 
 # Nixie-лампы и индикаторы
 from src.presentation.gui.widgets.nixie_display import NixieDisplay
-from src.presentation.gui.widgets.green_nixie_tube import GreenNixieTube
 from src.presentation.gui.widgets.bar_gauge import BarGauge
 from src.presentation.gui.widgets.manometer import Manometer
 
@@ -41,14 +40,13 @@ from src.presentation.gui.widgets.category_row import CategoryRow
 __all__ = [
     # Прогресс
     'DetailedSteamLocomotive',
-    'PercentageDisplay',
     'SteamProgressBar',
-    # Время
-    'SteampunkClock',
-    'SteampunkEtaDisplay',
+    # Время, проценты и ETA
+    'SteampunkPercentWidget',
+    'SteampunkEtaWidget',
+    'SteampunkDateTimeWidget',
     # Индикаторы
     'NixieDisplay',
-    'GreenNixieTube',
     'BarGauge',
     'Manometer',
     # Лампы

@@ -8,28 +8,30 @@
 Зависимости: PyQt6, psutil, GPUtil, pynvml, wmi (опционально), hardware_provider
 """
 
+import socket
 import sys
-import time
-from datetime import datetime
-from typing import Optional, Dict, Any, List
+import threading
+from typing import Any, Dict, Optional
 
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer
-from PyQt6.QtGui import QFont, QColor, QBrush
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTabWidget, QWidget, QLabel,
-    QPushButton, QGridLayout, QGroupBox, QFormLayout, QTableWidget,
-    QTableWidgetItem, QHeaderView, QMessageBox, QApplication, QScrollArea,
-    QFrame, QSplitter, QTextEdit, QProgressBar, QSizePolicy
+    QGridLayout, QGroupBox, QFormLayout, QTableWidget,
+    QTableWidgetItem, QHeaderView, QMessageBox, QScrollArea,
+    QFrame, QSizePolicy, QAbstractItemView,
 )
 
 import psutil
 from src.infrastructure.hardware.hardware_provider import (
-    HardwareInfo, DiskDetails, GPUInfo, MotherboardInfo,
-    NetworkAdapterInfo, TemperatureInfo, collect_hardware_info,
-    recommend_settings
+    HardwareInfo, collect_hardware_info, recommend_settings
 )
-from src.shared.utils.format_utils import format_size, format_speed
-from src.presentation.gui.theme import C
+from src.shared.utils.format_utils import format_size
+from src.presentation.gui.views.steampunk_dialog_widgets import (
+    STEAMPUNK_DIALOG_QSS, SteampunkDialogHeader,
+)
+from src.presentation.gui.views.system_summary_rec_tab import SystemSummaryRecommendationsWidget
+from src.presentation.gui.widgets.steam_button import SteamButton
 
 # Попытка импорта дополнительных библиотек для GPU
 try:
@@ -37,12 +39,6 @@ try:
     GPUTIL_AVAILABLE = True
 except ImportError:
     GPUTIL_AVAILABLE = False
-
-try:
-    import pynvml
-    PYNVML_AVAILABLE = True
-except ImportError:
-    PYNVML_AVAILABLE = False
 
 # Для SMART (Windows)
 if sys.platform == 'win32':
@@ -54,55 +50,66 @@ if sys.platform == 'win32':
 else:
     WMI_AVAILABLE = False
 
+class _NumericTableItem(QTableWidgetItem):
+    """Элемент таблицы с корректной числовой сортировкой."""
+
+    def __init__(self, text: str, sort_value: float):
+        super().__init__(text)
+        self.setData(Qt.ItemDataRole.UserRole, float(sort_value))
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        v1 = self.data(Qt.ItemDataRole.UserRole)
+        v2 = other.data(Qt.ItemDataRole.UserRole)
+        if isinstance(v1, (int, float)) and isinstance(v2, (int, float)):
+            return v1 < v2
+        return super().__lt__(other)
+
+
 class SystemSummaryDialog(QDialog):
     """
-    Диалог «Сводка системы» с расширенной информацией.
+    Диалог «Паспорт машины — Сводка системы» с расширенной диагностикой.
     """
+    _hw_refreshed = pyqtSignal(object, object)
+    recommendations_applied = pyqtSignal(dict)
 
     def __init__(self, parent: Optional[QWidget] = None,
                  hw_info: Optional[HardwareInfo] = None,
-                 initial_tab: int = 0) -> None:
+                 initial_tab: int = 0,
+                 current_settings: Optional[Dict[str, Any]] = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("СВОДКА СИСТЕМЫ — ПОЛНЫЙ АНАЛИЗ")
-        self.setMinimumSize(1400, 900)
+        self.setWindowTitle("⚙ ПАСПОРТ МАШИНЫ — СВОДКА СИСТЕМЫ")
+        self.setStyleSheet(STEAMPUNK_DIALOG_QSS)
+        screen = QGuiApplication.primaryScreen()
+        geo = screen.availableGeometry() if screen else None
+        min_w = min(980, max(760, geo.width() - 40)) if geo else 960
+        min_h = min(680, max(540, geo.height() - 40)) if geo else 660
+        self.setMinimumSize(min_w, min_h)
+        if geo:
+            self.resize(min(1260, geo.width() - 32), min(820, geo.height() - 32))
         self._hw_info = hw_info or collect_hardware_info()
         self._recommendations = recommend_settings(self._hw_info)
+        self._current_settings = dict(current_settings or {})
         self._setup_ui()
         self._connect_signals()
         self._populate_data()
+        self._refresh_processes()
         self.tab_widget.setCurrentIndex(initial_tab)
 
     def _setup_ui(self) -> None:
         main_layout = QVBoxLayout(self)
         main_layout.setSpacing(10)
-        main_layout.setContentsMargins(10, 10, 10, 10)
+        main_layout.setContentsMargins(14, 12, 14, 12)
 
-        # Заголовок с датой и кнопкой обновления
-        title_layout = QHBoxLayout()
-        self.timestamp_label = QLabel()
-        self.timestamp_label.setStyleSheet("font-size:12px; font-weight:bold; color:#e8c848;")
-        self.timestamp_label.setWordWrap(True)
-        title_layout.addWidget(self.timestamp_label)
-        title_layout.addStretch()
-        self.refresh_button = QPushButton("🔄 ОБНОВИТЬ ДАННЫЕ")
-        self.refresh_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.refresh_button.setStyleSheet("""
-            QPushButton {
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 #5a3808, stop:0.4 #8a5810, stop:1 #3a2808);
-                color: #f0d880;
-                border: 1px solid #b08820;
-                border-radius: 4px;
-                padding: 6px 16px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 #8a5810, stop:0.6 #b07820, stop:1 #5a3808);
-            }
-        """)
-        title_layout.addWidget(self.refresh_button)
-        main_layout.addLayout(title_layout)
+        # Кованая шапка с датой и чёткой кнопкой обновления
+        self.header = SteampunkDialogHeader(
+            "ПАСПОРТ ПАРОВОЙ МАШИНЫ",
+            "Снятие показаний узлов...",
+            icon_key="gauge",
+        )
+        self.timestamp_label = self.header.subtitle_label
+        self.refresh_button = SteamButton("ОБНОВИТЬ ДАННЫЕ", SteamButton.ORANGE, "refresh", 36)
+        self.header.right_layout.addWidget(self.refresh_button)
+        main_layout.addWidget(self.header)
 
         self.tab_widget = QTabWidget()
         self.tab_widget.setDocumentMode(True)
@@ -150,17 +157,21 @@ class SystemSummaryDialog(QDialog):
         # Вкладка "Рекомендации"
         self.rec_tab = QWidget()
         self._setup_recommendations_tab()
-        self.tab_widget.addTab(self._wrap_in_scroll(self.rec_tab), "🔧 Рекомендации")
+        rec_scroll = self._wrap_in_scroll(self.rec_tab)
+        rec_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tab_widget.addTab(rec_scroll, "🔧 Рекомендации")
 
         main_layout.addWidget(self.tab_widget)
 
         # Кнопка закрытия
         btn_layout = QHBoxLayout()
+        hint = QLabel("⚡ Нажмите «ОБНОВИТЬ ДАННЫЕ» для повторного снятия показаний узлов")
+        hint.setStyleSheet("color: #9e804c; font-size: 10px; font-style: italic;")
+        btn_layout.addWidget(hint)
         btn_layout.addStretch()
-        self.close_button = QPushButton("ЗАКРЫТЬ")
-        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_button = SteamButton("ЗАКРЫТЬ", SteamButton.BRASS, "check", 36)
         self.close_button.clicked.connect(self.accept)
-        self.close_button.setMinimumWidth(120)
+        self.close_button.setMinimumWidth(140)
         btn_layout.addWidget(self.close_button)
         main_layout.addLayout(btn_layout)
 
@@ -266,13 +277,24 @@ class SystemSummaryDialog(QDialog):
         # Таблица по ядрам
         cores_group = QGroupBox("Загрузка по ядрам")
         cores_layout = QVBoxLayout(cores_group)
-        self.cpu_cores_table = QTableWidget()
-        self.cpu_cores_table.setColumnCount(3)
-        self.cpu_cores_table.setHorizontalHeaderLabels(["Ядро", "Загрузка %", "Текущая частота (МГц)"])
-        self.cpu_cores_table.horizontalHeader().setStretchLastSection(True)
-        self.cpu_cores_table.setAlternatingRowColors(True)
+        self.cpu_cores_table = self._make_readonly_table(
+            ["Ядро", "Загрузка %", "Текущая частота (МГц)"]
+        )
         cores_layout.addWidget(self.cpu_cores_table)
         layout.addWidget(cores_group)
+
+    @staticmethod
+    def _make_readonly_table(headers: list[str], sortable: bool = False) -> QTableWidget:
+        table = QTableWidget()
+        table.setColumnCount(len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        table.horizontalHeader().setStretchLastSection(True)
+        table.setAlternatingRowColors(True)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        if sortable:
+            table.setSortingEnabled(True)
+        return table
 
     def _setup_ram_tab(self):
         layout = QVBoxLayout(self.ram_tab)
@@ -297,75 +319,49 @@ class SystemSummaryDialog(QDialog):
         # Таблица модулей памяти
         modules_group = QGroupBox("Модули памяти")
         modules_layout = QVBoxLayout(modules_group)
-        self.ram_modules_table = QTableWidget()
-        self.ram_modules_table.setColumnCount(5)
-        self.ram_modules_table.setHorizontalHeaderLabels(["Слот", "Тип", "Объём (ГБ)", "Частота (МГц)", "Производитель"])
-        self.ram_modules_table.horizontalHeader().setStretchLastSection(True)
-        self.ram_modules_table.setAlternatingRowColors(True)
+        self.ram_modules_table = self._make_readonly_table(
+            ["Слот", "Тип", "Объём (ГБ)", "Частота (МГц)", "Производитель"]
+        )
         modules_layout.addWidget(self.ram_modules_table)
         layout.addWidget(modules_group)
 
     def _setup_gpu_tab(self):
         layout = QVBoxLayout(self.gpu_tab)
-
-        # Таблица GPU
-        self.gpu_table = QTableWidget()
-        self.gpu_table.setColumnCount(9)
-        self.gpu_table.setHorizontalHeaderLabels([
+        self.gpu_table = self._make_readonly_table([
             "GPU", "Модель", "Память (ГБ)", "Исп. память (МБ)", "Загрузка %",
             "Температура °C", "Частота ядра (МГц)", "Частота памяти (МГц)", "Драйвер"
         ])
-        self.gpu_table.horizontalHeader().setStretchLastSection(True)
-        self.gpu_table.setAlternatingRowColors(True)
         layout.addWidget(self.gpu_table)
 
     def _setup_disks_tab(self):
         layout = QVBoxLayout(self.disks_tab)
-
-        # Таблица дисков
-        self.disks_table = QTableWidget()
-        self.disks_table.setColumnCount(11)
-        self.disks_table.setHorizontalHeaderLabels([
+        self.disks_table = self._make_readonly_table([
             "Диск", "Метка", "Модель", "Серийный", "Тип", "ФС",
             "Всего (ГБ)", "Свободно (ГБ)", "Занято %",
             "Темп. (°C)", "SMART статус"
         ])
-        self.disks_table.horizontalHeader().setStretchLastSection(True)
-        self.disks_table.setAlternatingRowColors(True)
         layout.addWidget(self.disks_table)
 
     def _setup_network_tab(self):
         layout = QVBoxLayout(self.network_tab)
-
-        # Таблица интерфейсов
-        self.network_table = QTableWidget()
-        self.network_table.setColumnCount(8)
-        self.network_table.setHorizontalHeaderLabels([
+        self.network_table = self._make_readonly_table([
             "Интерфейс", "MAC-адрес", "IPv4", "IPv6",
             "Статус", "Скорость (Мбит/с)", "Отправлено", "Получено"
         ])
-        self.network_table.horizontalHeader().setStretchLastSection(True)
-        self.network_table.setAlternatingRowColors(True)
         layout.addWidget(self.network_table)
 
     def _setup_processes_tab(self):
         layout = QVBoxLayout(self.processes_tab)
-
-        # Кнопка обновления процессов
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
-        self.refresh_processes_btn = QPushButton("🔄 Обновить список")
+        self.refresh_processes_btn = SteamButton("Обновить список", SteamButton.DARK, "refresh", 34)
         self.refresh_processes_btn.clicked.connect(self._refresh_processes)
         btn_layout.addWidget(self.refresh_processes_btn)
         layout.addLayout(btn_layout)
 
-        # Таблица процессов
-        self.processes_table = QTableWidget()
-        self.processes_table.setColumnCount(5)
-        self.processes_table.setHorizontalHeaderLabels(["PID", "Имя", "CPU %", "Память (МБ)", "Статус"])
-        self.processes_table.horizontalHeader().setStretchLastSection(True)
-        self.processes_table.setAlternatingRowColors(True)
-        self.processes_table.setSortingEnabled(True)
+        self.processes_table = self._make_readonly_table(
+            ["PID", "Имя", "CPU %", "Память (МБ)", "Статус"], sortable=True
+        )
         layout.addWidget(self.processes_table)
 
     def _setup_temp_tab(self):
@@ -380,69 +376,25 @@ class SystemSummaryDialog(QDialog):
         self.temp_mb_label = self._add_row(temp_layout, "Материнская плата:", 2)
         layout.addWidget(temp_group)
 
-        # Таблица температур дисков
-        self.disk_temp_table = QTableWidget()
-        self.disk_temp_table.setColumnCount(2)
-        self.disk_temp_table.setHorizontalHeaderLabels(["Диск", "Температура (°C)"])
-        self.disk_temp_table.horizontalHeader().setStretchLastSection(True)
-        self.disk_temp_table.setAlternatingRowColors(True)
+        self.disk_temp_table = self._make_readonly_table(["Диск", "Температура (°C)"])
         layout.addWidget(self.disk_temp_table)
-
         layout.addStretch()
 
     def _setup_recommendations_tab(self):
         layout = QVBoxLayout(self.rec_tab)
+        layout.setContentsMargins(4, 4, 4, 4)
+        self.rec_widget = SystemSummaryRecommendationsWidget()
+        self.rec_widget.apply_requested.connect(self._on_apply_recommendations)
+        self.recommendations_text = self.rec_widget.recommendations_text
+        self.analyst_comment = self.rec_widget.analyst_comment
+        layout.addWidget(self.rec_widget)
 
-        self.rec_header_label = QLabel(
-            "🔧 РЕКОМЕНДОВАННЫЕ НАСТРОЙКИ ДЛЯ МАКСИМАЛЬНОЙ ПРОИЗВОДИТЕЛЬНОСТИ"
-        )
-        self.rec_header_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.rec_header_label.setWordWrap(True)
-        layout.addWidget(self.rec_header_label)
-
-        self.rec_info_label = QLabel(
-            "На основе анализа вашей системы рекомендуются следующие "
-            "оптимальные настройки:"
-        )
-        self.rec_info_label.setWordWrap(True)
-        layout.addWidget(self.rec_info_label)
-
-        self.recommendations_text = QLabel()
-        self.recommendations_text.setTextFormat(Qt.TextFormat.RichText)
-        self.recommendations_text.setWordWrap(True)
-        self.recommendations_text.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        layout.addWidget(self.recommendations_text)
-
-        comment_label = QLabel("💡 КОММЕНТАРИЙ СИСТЕМНОГО АНАЛИТИКА:")
-        comment_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        comment_label.setWordWrap(True)
-        layout.addWidget(comment_label)
-
-        self.analyst_comment = QLabel()
-        self.analyst_comment.setWordWrap(True)
-        self.analyst_comment.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        layout.addWidget(self.analyst_comment)
-
-        layout.addStretch()
+    def _on_apply_recommendations(self, rec_settings: Dict[str, Any]) -> None:
+        self._current_settings.update(rec_settings)
+        self.recommendations_applied.emit(rec_settings)
 
     def _create_group(self, title: str) -> QGroupBox:
-        group = QGroupBox(title)
-        group.setStyleSheet("""
-            QGroupBox {
-                font-weight: bold;
-                border: 1px solid #5a3808;
-                border-radius: 4px;
-                margin-top: 0.5em;
-                padding-top: 0.5em;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 10px;
-                padding: 0 5px 0 5px;
-                color: #e8c848;
-            }
-        """)
-        return group
+        return QGroupBox(title)
 
     def _add_row(self, grid: QGridLayout, label: str, row: int) -> QLabel:
         lbl = QLabel(label)
@@ -457,42 +409,48 @@ class SystemSummaryDialog(QDialog):
 
     def _connect_signals(self):
         self.refresh_button.clicked.connect(self._refresh_all)
+        self._hw_refreshed.connect(self._apply_refreshed_hw)
 
     def _refresh_all(self):
-        """Полное обновление всех данных (кроме процессов, которые обновляются отдельно)."""
-        try:
-            # Таймаут 10 секунд для сбора данных
-            import threading
-            result = [None]
-            exception = [None]
+        """Неблокирующее обновление всех данных в фоновом потоке."""
+        self.refresh_button.setEnabled(False)
 
-            def collect():
-                try:
-                    result[0] = collect_hardware_info(force_refresh=True)
-                except Exception as e:
-                    exception[0] = e
+        def collect():
+            try:
+                hw = collect_hardware_info(force_refresh=True)
+                if not getattr(self, "_closed", False):
+                    self._hw_refreshed.emit(hw, None)
+            except RuntimeError:
+                pass
+            except Exception as e:
+                if not getattr(self, "_closed", False):
+                    try:
+                        self._hw_refreshed.emit(None, str(e))
+                    except RuntimeError:
+                        pass
 
-            thread = threading.Thread(target=collect, daemon=True)
-            thread.start()
-            thread.join(timeout=10)
+        threading.Thread(target=collect, daemon=True).start()
 
-            if thread.is_alive():
-                QMessageBox.warning(
-                    self, "Таймаут",
-                    "Сбор данных о системе превысил 10 секунд. Показаны предыдущие данные."
-                )
-                return
+    def closeEvent(self, event):
+        self._closed = True
+        super().closeEvent(event)
 
-            if exception[0]:
-                raise exception[0]
+    def done(self, result):
+        self._closed = True
+        super().done(result)
 
-            if result[0]:
-                self._hw_info = result[0]
-                self._recommendations = recommend_settings(self._hw_info)
-                self._populate_data()
-                self._refresh_processes()
-        except Exception as e:
-            QMessageBox.warning(self, "Ошибка", f"Не удалось обновить данные:\n{str(e)}")
+    def _apply_refreshed_hw(self, hw, err: Optional[str]):
+        if getattr(self, "_closed", False):
+            return
+        self.refresh_button.setEnabled(True)
+        if err:
+            QMessageBox.warning(self, "Ошибка", f"Не удалось обновить данные:\n{err}")
+            return
+        if hw is not None:
+            self._hw_info = hw
+            self._recommendations = recommend_settings(hw)
+            self._populate_data()
+            self._refresh_processes()
 
     def _populate_data(self):
         """Заполняет все вкладки, кроме процессов."""
@@ -696,51 +654,71 @@ class SystemSummaryDialog(QDialog):
             self.disks_table.setItem(row, 8, QTableWidgetItem(f"{disk.used_percent:.1f}"))
             temp = hw.temperatures.disks.get(disk.drive, None)
             self.disks_table.setItem(row, 9, QTableWidgetItem(f"{temp:.1f}" if temp else "—"))
-            self.disks_table.setItem(row, 10, QTableWidgetItem("OK" if disk.model else "—"))
+            self.disks_table.setItem(row, 10, QTableWidgetItem("В норме" if disk.model else "—"))
 
     def _populate_network_tab(self):
         stats = psutil.net_io_counters(pernic=True)
         addrs = psutil.net_if_addrs()
+        if_stats = psutil.net_if_stats()
         self.network_table.setRowCount(len(stats))
         for row, (iface, data) in enumerate(stats.items()):
             self.network_table.setItem(row, 0, QTableWidgetItem(iface))
             mac = next((a.address for a in addrs.get(iface, []) if a.family == psutil.AF_LINK), "—")
             self.network_table.setItem(row, 1, QTableWidgetItem(mac))
-            ipv4 = ", ".join([a.address for a in addrs.get(iface, []) if a.family == 2])  # AF_INET
+            ipv4 = ", ".join(a.address for a in addrs.get(iface, []) if a.family == socket.AF_INET)
             self.network_table.setItem(row, 2, QTableWidgetItem(ipv4 or "—"))
-            ipv6 = ", ".join([a.address for a in addrs.get(iface, []) if a.family == 23]) # AF_INET6
+            ipv6 = ", ".join(a.address for a in addrs.get(iface, []) if a.family == socket.AF_INET6)
             self.network_table.setItem(row, 3, QTableWidgetItem(ipv6 or "—"))
-            status = "Вкл" if iface in psutil.net_if_stats() and psutil.net_if_stats()[iface].isup else "Выкл"
+            st = if_stats.get(iface)
+            status = "Вкл" if st and st.isup else "Выкл"
             self.network_table.setItem(row, 4, QTableWidgetItem(status))
-            speed = psutil.net_if_stats()[iface].speed if iface in psutil.net_if_stats() else 0
+            speed = st.speed if st else 0
             self.network_table.setItem(row, 5, QTableWidgetItem(str(speed) if speed else "—"))
             self.network_table.setItem(row, 6, QTableWidgetItem(format_size(data.bytes_sent)))
             self.network_table.setItem(row, 7, QTableWidgetItem(format_size(data.bytes_recv)))
 
     def _refresh_processes(self):
         """Обновляет таблицу процессов."""
+        status_ru = {
+            "running": "Работает",
+            "sleeping": "Ожидание",
+            "idle": "Простой",
+            "stopped": "Остановлен",
+            "zombie": "Зомби",
+            "disk-sleep": "Ожидание I/O",
+        }
         processes = []
         for proc in psutil.process_iter(['pid', 'name', 'cpu_percent', 'memory_info', 'status']):
             try:
                 pinfo = proc.info
+                cpu_val = float(pinfo.get('cpu_percent') or 0.0)
+                mem_info = pinfo.get('memory_info')
+                mem_mb = float(mem_info.rss / (1024 * 1024)) if mem_info else 0.0
+                raw_status = str(pinfo.get('status') or "—")
                 processes.append((
-                    pinfo['pid'],
-                    pinfo['name'],
-                    pinfo['cpu_percent'],
-                    pinfo['memory_info'].rss / (1024*1024) if pinfo['memory_info'] else 0,
-                    pinfo['status']
+                    int(pinfo.get('pid') or 0),
+                    str(pinfo.get('name') or "—"),
+                    cpu_val,
+                    mem_mb,
+                    status_ru.get(raw_status.lower(), raw_status),
                 ))
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
 
-        processes.sort(key=lambda x: x[2], reverse=True)  # сортировка по CPU
-        self.processes_table.setRowCount(min(len(processes), 100))  # показываем топ-100
-        for row, p in enumerate(processes[:100]):
-            self.processes_table.setItem(row, 0, QTableWidgetItem(str(p[0])))
-            self.processes_table.setItem(row, 1, QTableWidgetItem(p[1]))
-            self.processes_table.setItem(row, 2, QTableWidgetItem(f"{p[2]:.1f}"))
-            self.processes_table.setItem(row, 3, QTableWidgetItem(f"{p[3]:.1f}"))
-            self.processes_table.setItem(row, 4, QTableWidgetItem(p[4]))
+        processes.sort(key=lambda x: x[2], reverse=True)
+        top = processes[:100]
+        was_sorting = self.processes_table.isSortingEnabled()
+        self.processes_table.setSortingEnabled(False)
+        try:
+            self.processes_table.setRowCount(len(top))
+            for row, p in enumerate(top):
+                self.processes_table.setItem(row, 0, _NumericTableItem(str(p[0]), p[0]))
+                self.processes_table.setItem(row, 1, QTableWidgetItem(p[1]))
+                self.processes_table.setItem(row, 2, _NumericTableItem(f"{p[2]:.1f}", p[2]))
+                self.processes_table.setItem(row, 3, _NumericTableItem(f"{p[3]:.1f}", p[3]))
+                self.processes_table.setItem(row, 4, QTableWidgetItem(p[4]))
+        finally:
+            self.processes_table.setSortingEnabled(was_sorting)
         self.processes_table.resizeRowsToContents()
         self.processes_table.resizeColumnsToContents()
 
@@ -756,28 +734,8 @@ class SystemSummaryDialog(QDialog):
             self.disk_temp_table.setItem(row, 1, QTableWidgetItem(f"{temp:.1f} °C" if temp is not None else "—"))
 
     def _populate_recommendations(self):
-        rec = self._recommendations
-        hw = self._hw_info
-
-        lines = []
-        lines.append(f"<b>Количество потоков:</b> {rec.get('threads', 'авто')}")
-        lines.append(f"<b>Алгоритм хеширования:</b> {rec.get('hash_algorithm', 'xxhash').upper()}")
-        lines.append(f"<b>Использовать GPU:</b> {'Да' if rec.get('use_gpu', False) else 'Нет'}")
-        lines.append(f"<b>Размер буфера:</b> {rec.get('buffer_size_kb', 64)} КБ")
-        self.recommendations_text.setText("<br>".join(lines))
-
-        comment = []
-        if hw.disks:
-            sys_disk = next((d for d in hw.disks if d.is_system), hw.disks[0])
-            comment.append(f"• Основной диск: {sys_disk.type} ({sys_disk.total_gb} ГБ, свободно {sys_disk.free_gb} ГБ)")
-        if hw.gpu.recommended_for_hashing:
-            comment.append("• GPU подходит для ускорения хеширования.")
-        if hw.ram_total_gb >= 16:
-            comment.append("• Достаточно ОЗУ для кэширования.")
-        else:
-            comment.append("• Ограниченный объём ОЗУ, кэширование может быть отключено.")
-        if hw.temperatures.cpu is not None:
-            comment.append(f"• Температура CPU: {hw.temperatures.cpu:.1f} °C")
-        if hw.temperatures.gpu is not None:
-            comment.append(f"• Температура GPU: {hw.temperatures.gpu:.1f} °C")
-        self.analyst_comment.setText("\n".join(comment))
+        self.rec_widget.update_recommendations(
+            self._hw_info,
+            self._recommendations,
+            self._current_settings if self._current_settings else None,
+        )

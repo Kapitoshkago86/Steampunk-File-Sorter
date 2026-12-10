@@ -1,21 +1,23 @@
-# Основные зависимости
+# Основные зависимости File Sorter Pro — Steampunk Edition
 PyQt6>=6.4.0,<7.0.0
-psutil>=5.9.0,<7.0.0
+psutil>=5.9.0,<8.0.0
 loguru>=0.7.0,<1.0.0
 python-magic>=0.4.27,<1.0.0
+python-magic-bin>=0.4.14; sys_platform == "win32"
 filetype>=1.2.0,<2.0.0
-puremagic>=1.14,<2.0.0
-Pillow>=9.5.0,<12.0.0
-pymediainfo>=6.0.1,<7.0.0
+puremagic>=1.14,<3.0.0
+Pillow>=9.5.0,<14.0.0
+ExifRead>=3.0.0,<4.0.0
+pymediainfo>=6.0.1,<8.0.0
 mutagen>=1.46.0,<2.0.0
-xxhash>=3.2.0,<4.0.0
-send2trash>=1.8.0,<2.0.0
+xxhash>=3.2.0,<5.0.0
+send2trash>=1.8.0,<3.0.0
 pywin32>=305; sys_platform == "win32"
 wmi>=1.5.1; sys_platform == "win32"
-pyopencl>=2022.2,<2025.0
-pynvml>=11.5.0,<12.0.0
+pyopencl>=2022.2
+numpy>=1.26.0
+GPUtil>=1.4.0,<2.0.0
+pynvml>=11.5.0
 py-cpuinfo>=9.0.0,<10.0.0
-# Для CLI (опционально)
-tqdm>=4.65.0,<5.0.0
 
-# Тестовые зависимости вынесены в requirements-dev.txt
+# Тестовые зависимости и инструменты разработки вынесены в requirements-dev.txt

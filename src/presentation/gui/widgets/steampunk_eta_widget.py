@@ -2,123 +2,98 @@
 """
 Модуль: steampunk_eta_widget.py
 Слой: presentation.gui.widgets
-Назначение: Виджет отображения оставшегося времени в стиле стимпанк.
+Назначение: Виджет оставшегося времени (ETA) в стиле стимпанк с цифровыми
+           7-сегментными часами обратного отсчёта (ЧЧ:ММ:СС).
 Высота: 80px, горизонтальное расположение.
 """
-from PyQt6.QtCore import Qt, QRectF, QPointF
-from PyQt6.QtGui import QPainter, QPen, QBrush, QColor, QLinearGradient, QRadialGradient, QFont
+
+from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
+
 from src.presentation.gui.theme import C
+from src.presentation.gui.widgets.steampunk_digital_clock import (
+    draw_digital_window,
+    draw_glass_sheen,
+    draw_pilot_lamp,
+    draw_seven_segment_string,
+    draw_steampunk_instrument_panel,
+)
+
 
 class SteampunkEtaWidget(QWidget):
-    """Виджет оставшегося времени в стиле стимпанк."""
-    
+    """Стимпанк-панель «ОСТАЛОСЬ» с 7-сегментным цифровым таймером ЧЧ:ММ:СС."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._seconds = 0
         self.setFixedHeight(80)
         self.setMinimumWidth(220)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        
-    def set_eta_seconds(self, seconds: int):
+
+    def set_eta_seconds(self, seconds: int) -> None:
         self._seconds = max(0, int(seconds))
         self.update()
-        
+
     def _format_eta(self, total_seconds: int) -> str:
-        """Форматирует секунды в читаемый формат."""
-        if total_seconds < 0:
+        """Форматирует секунды в читаемый текстовый формат (совместимый API)."""
+        if total_seconds <= 0:
             return "—"
-        
         hours = total_seconds // 3600
         minutes = (total_seconds % 3600) // 60
         secs = total_seconds % 60
-        
         if hours > 0:
             return f"{hours} ч {minutes} м {secs} с"
-        elif minutes > 0:
+        if minutes > 0:
             return f"{minutes} м {secs} с"
-        else:
-            return f"{secs} с"
-        
-    def paintEvent(self, _):
+        return f"{secs} с"
+
+    def _clock_digits(self) -> str:
+        """Возвращает 8-символьную строку цифровых часов HH:MM:SS или '--:--:--'."""
+        if self._seconds <= 0:
+            return "--:--:--"
+        capped = min(self._seconds, 99 * 3600 + 59 * 60 + 59)
+        hours = capped // 3600
+        minutes = (capped % 3600) // 60
+        secs = capped % 60
+        return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+    def paintEvent(self, _) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ФОН ПАНЕЛИ (Тёмное дерево)
-        # ═══════════════════════════════════════════════════════════════
-        bg = QLinearGradient(0, 0, 0, h)
-        bg.setColorAt(0, QColor("#1a0c04"))
-        bg.setColorAt(0.5, QColor("#2a1808"))
-        bg.setColorAt(1, QColor("#1a0c04"))
-        
-        p.fillRect(0, 0, w, h, QBrush(bg))
-        
-        # ═══════════════════════════════════════════════════════════════
-        # РАМКА (Латунь)
-        # ═══════════════════════════════════════════════════════════════
-        p.setPen(QPen(C.BR_DARK, 2))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 4, 4)
-        
-        # Внутренняя рамка
-        p.setPen(QPen(C.BR_MID, 1))
-        p.drawRoundedRect(QRectF(3, 3, w - 6, h - 6), 3, 3)
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ЗАКЛЁПКИ ПО УГЛАМ
-        # ═══════════════════════════════════════════════════════════════
-        p.setPen(Qt.PenStyle.NoPen)
-        for x, y in [(6, 6), (w - 6, 6), (6, h - 6), (w - 6, h - 6)]:
-            rivet_grad = QRadialGradient(QPointF(x, y), 4)
-            rivet_grad.setColorAt(0, C.BR_SHINE)
-            rivet_grad.setColorAt(1, C.BR_DARK)
-            p.setBrush(QBrush(rivet_grad))
-            p.drawEllipse(QPointF(x, y), 3.5, 3.5)
-        
-        # ═══════════════════════════════════════════════════════════════
-        # НАЗВАНИЕ (Вверху)
-        # ═══════════════════════════════════════════════════════════════
-        p.setFont(QFont("Georgia", 9, QFont.Weight.Bold))
-        p.setPen(QPen(C.TXT_PARCH, 1))
-        p.drawText(QRectF(0, 4, w, 16), Qt.AlignmentFlag.AlignCenter, "ОСТАЛОСЬ")
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ИКОНКА ЧАСОВ (Посередине слева)
-        # ═══════════════════════════════════════════════════════════════
-        clock_x = w * 0.15
-        clock_y = h * 0.45
-        clock_r = 12
-        
-        # Корпус часов
-        clock_grad = QRadialGradient(QPointF(clock_x, clock_y), clock_r)
-        clock_grad.setColorAt(0, C.BR_SHINE)
-        clock_grad.setColorAt(0.5, C.BR_BASE)
-        clock_grad.setColorAt(1, C.BR_DARK)
-        
-        p.setBrush(QBrush(clock_grad))
-        p.setPen(QPen(C.BR_SHADOW, 1.5))
-        p.drawEllipse(QPointF(clock_x, clock_y), clock_r, clock_r)
-        
-        # Циферблат
-        p.setBrush(QBrush(QColor("#f0e8c0")))
-        p.drawEllipse(QPointF(clock_x, clock_y), clock_r - 2, clock_r - 2)
-        
-        # Стрелки
-        p.setPen(QPen(QColor("#b04810"), 1.5))
-        p.drawLine(QPointF(clock_x, clock_y), QPointF(clock_x, clock_y - clock_r + 4))
-        p.setPen(QPen(QColor("#505050"), 1))
-        p.drawLine(QPointF(clock_x, clock_y), QPointF(clock_x + clock_r - 4, clock_y))
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ЗНАЧЕНИЕ (Внизу, крупно)
-        # ═══════════════════════════════════════════════════════════════
-        eta_text = self._format_eta(self._seconds)
-        
-        p.setFont(QFont("Courier New", 14, QFont.Weight.Bold))
-        p.setPen(QPen(C.LED_AMBER.lighter(120), 1.5))
-        p.drawText(QRectF(clock_x + 20, 35, w - clock_x - 40, 35), 
-                   Qt.AlignmentFlag.AlignCenter, eta_text)
-        
-        p.end()
+        if not p.isActive():
+            return
+        try:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w, h = float(self.width()), float(self.height())
+            active = self._seconds > 0
+            accent = C.LED_AMBER if active else QColor("#9a7234")
+
+            draw_steampunk_instrument_panel(p, w, h, "ДО СТАНЦИИ", accent=accent)
+
+            # Контрольный глазок слева от табло часов
+            draw_pilot_lamp(p, 21.0, 41.0, 4.2, C.LED_AMBER, lit=active)
+
+            # Главное окно 7-сегментных цифровых часов HH:MM:SS
+            clock_rect = QRectF(33.0, 23.0, max(90.0, w - 47.0), 36.0)
+            draw_digital_window(p, clock_rect, accent=accent)
+            draw_seven_segment_string(
+                p,
+                clock_rect,
+                self._clock_digits(),
+                accent,
+                colon_bright=True,
+            )
+            draw_glass_sheen(p, clock_rect)
+
+            # Нижняя гравированная шкала подписей разрядов
+            scale_rect = QRectF(clock_rect.left(), 61.5, clock_rect.width(), 12.0)
+            sf = QFont("Courier New")
+            sf.setPixelSize(8)
+            sf.setBold(True)
+            sf.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.8)
+            p.setFont(sf)
+            p.setPen(QPen(QColor("#b88e46" if active else "#785a2c")))
+            p.drawText(scale_rect, Qt.AlignmentFlag.AlignCenter, "ЧАС  ·  МИН  ·  СЕК")
+        finally:
+            if p.isActive():
+                p.end()

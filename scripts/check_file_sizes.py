@@ -3,13 +3,12 @@
 Скрипт: check_file_sizes.py
 Назначение: Проверка размера файлов проекта на соответствие лимитам
 """
+import sys
 from pathlib import Path
 from typing import List, Dict, Tuple
 
-# Лимиты
+# Лимит строк на файл
 MAX_FILE_LINES = 800
-MAX_CLASS_LINES = 300
-MAX_METHOD_LINES = 50
 
 # Разрешённые монолиты (до 4000 строк)
 ALLOWED_MONOLITHS = [
@@ -79,5 +78,6 @@ if __name__ == "__main__":
         print("-" * 80)
         for v in sorted(violations, key=lambda x: x['lines'], reverse=True):
             print(f"{v['file']:<60} {v['lines']:<10} {v['limit']:<10}")
+        sys.exit(1)
     else:
         print(f"✅ Все файлы в пределах нормы (≤{MAX_FILE_LINES} строк)")

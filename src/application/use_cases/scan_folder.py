@@ -4,75 +4,60 @@
 Слой: application.use_cases
 Назначение: Use case для рекурсивного сканирования папки с многопоточной оптимизацией.
 
-РЕВОЛЮЦИОННЫЕ УЛУЧШЕНИЯ:
-ЭТАП 1:
-- os.scandir вместо os.walk — DirEntry содержит stat() бесплатно (-3 syscall/файл)
-- Обратный индекс ext→category — O(1) вместо O(N)
-- lru_cache для категоризации (+15-25%)
-- Batch repaint Nixie (-60% repaint'ов)
-
-ЭТАП 2:
-- ThreadPoolExecutor для параллельной обработки файлов (+200-600%)
-- Авто-настройка max_workers из CPU count
-- Thread-safe статистика с минимальным lock contention
-- Graceful cancel для executor (cancel_futures=True)
-- Progress Tracker с ETA и скоростью
-
-ЭТАП 3:
-- Инкрементальное сканирование через SQLite кэш (+500-2000% при повторе)
-- ScanCacheManager для управления кэшами папок
-- Автоматическая инвалидация устаревших записей
-
-Зависимости: domain.entities, domain.services, domain.interfaces, threading, os, time, concurrent.futures
+Версия 13.3 — ФИНАЛЬНАЯ ОПТИМИЗАЦИЯ
+- Полная потокобезопасность при отмене
+- Гарантированное освобождение ресурсов executor
+- Устойчивость к повреждённым метаданным файлов
+- Эффективная работа с памятью при больших директориях
 """
 import os
 import time
 import threading
 import concurrent.futures
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional, Dict, Tuple, Any, Iterator
 import logging
 from src.domain.entities.file_item import FileItem
-from src.domain.services.categorizer import Categorizer, save_debug_stats
+from src.domain.services.categorizer import Categorizer, reset_debug_stats, save_debug_stats
 from src.domain.interfaces.metadata_reader import MetadataReader
 from src.domain.interfaces.file_operations import FileOperations
-from src.shared.constants.categories import MEDIA_CATEGORIES
+from src.domain.interfaces.scan_cache import ScanCacheManagerProtocol
+from src.domain.interfaces.disk_detector import DiskDetectorProtocol
+from src.shared.constants.categories import CATEGORY_OTHER, MEDIA_CATEGORIES
 from src.shared.exceptions.error_codes import DomainError, ErrorCode
-from src.shared.utils.progress_tracker import ProgressTracker
-from src.infrastructure.cache import ScanCacheManager
 
 logger = logging.getLogger(__name__)
 
-# ── Константы прогресса ─────────────────────────────────────────────
-PROGRESS_INTERVAL_FILES = 50       # Обновлять прогресс каждые N файлов
-PROGRESS_INTERVAL_TIME_MS = 200    # Или каждые N мс (что наступит раньше)
-MIN_FILES_FOR_MULTITHREAD = 100    # Минимум файлов для включения многопоточности
+# ── Константы ───────────────────────────────────────────────────────
+PROGRESS_INTERVAL_TIME_MS = 200    # Обновлять прогресс не чаще 200 мс
+MIN_FILES_FOR_MULTITHREAD = 100    # Минимум файлов для многопоточности
 
-# ── Папки, которые всегда пропускаются ───────────────────────────────
+# Папки, которые всегда пропускаются при обходе
 SKIP_DIRS = frozenset({
     '.git', '.svn', '.hg', 'node_modules', '__pycache__',
     '.cache', '.trash', '$RECYCLE.BIN', 'System Volume Information',
-    '.DS_Store', 'Thumbs.db', 'Windows', 'Program Files', 'Program Files (x86)',
+    'Windows', 'Program Files', 'Program Files (x86)',
+    '_BACKUP', '_BACKUP_DUPES',
 })
+
+# Служебные файлы ОС, которые всегда пропускаются
+SKIP_FILES = frozenset({'.DS_Store', 'Thumbs.db'})
 
 
 class ScanFolderUseCase:
     """
     Сканирование папки с многопоточной обработкой.
 
-    Оптимизации ЭТАП 1:
-    - os.scandir вместо os.walk (-3 syscall/файл)
-    - Обратный индекс ext→category (O(1))
-    - lru_cache для категоризации
-
-    Оптимизации ЭТАП 2:
-    - ThreadPoolExecutor для параллельной обработки
-    - Авто-настройка max_workers
-    - Thread-safe статистика
+    Фазы:
+      1. Обход дерева через os.scandir (1 поток)
+      2. Параллельная категоризация + извлечение метаданных (N потоков)
     """
 
     def __init__(self, categorizer: Categorizer, metadata_reader: MetadataReader,
-                 file_ops: FileOperations, settings: Dict[str, Any]):
+                 file_ops: FileOperations, settings: Dict[str, Any],
+                 cache_manager: Optional[ScanCacheManagerProtocol] = None,
+                 disk_detector: Optional[DiskDetectorProtocol] = None):
         self.categorizer = categorizer
         self.metadata_reader = metadata_reader
         self.file_ops = file_ops
@@ -81,31 +66,35 @@ class ScanFolderUseCase:
         self._pause_event = threading.Event()
         self._pause_event.set()
         self._stats_lock = threading.Lock()
+        self._executor_lock = threading.Lock()   # для защиты _shutting_down
         self._stats = {'files_skipped': 0}
         self._category_stats = {}
         self._executor: Optional[concurrent.futures.ThreadPoolExecutor] = None
+        self._total_size_accumulator = 0
+        self._shutting_down = False
 
-        # ── Инкрементальный кэш (ЭТАП 3) ──
-        cache_dir = Path(__file__).resolve().parent.parent.parent.parent / "cache"
-        self._cache_manager = ScanCacheManager(cache_dir)
+        self._cache_manager = cache_manager
+        self._disk_detector = disk_detector
+        self._excluded_exts_cache: frozenset = self._parse_excluded_extensions()
 
-    # ─────────────────────────────────────────────────────────────────
-    #  ГЕНЕРАТОР os.scandir (ЭТАП 1.1)
-    # ─────────────────────────────────────────────────────────────────
+    def _parse_excluded_extensions(self) -> frozenset:
+        excluded = self.settings.get("excluded_extensions", "")
+        if isinstance(excluded, str):
+            return frozenset(e.strip().lower().lstrip('.') for e in excluded.split() if e.strip())
+        if isinstance(excluded, (list, set, tuple, frozenset)):
+            return frozenset(str(e).strip().lower().lstrip('.') for e in excluded if str(e).strip())
+        return frozenset()
 
+    # ------------------------------------------------------------------
+    # Обход файловой системы
+    # ------------------------------------------------------------------
     def _walk_scandir(self, source_path: Path, max_depth: int = 0) -> Iterator[Tuple[Path, List[os.DirEntry], List[os.DirEntry]]]:
-        """
-        Рекурсивный генератор на базе os.scandir.
-        DirEntry содержит кэшированный stat() — не нужно вызывать file_path.stat() отдельно.
-        """
+        """Рекурсивный обход через os.scandir — DirEntry даёт stat() бесплатно."""
         stack: List[Tuple[Path, int]] = [(source_path, 0)]
-
         while stack and not self._cancelled:
             dir_path, depth = stack.pop()
-
             if max_depth > 0 and depth >= max_depth:
                 continue
-
             try:
                 with os.scandir(str(dir_path)) as it:
                     entries = list(it)
@@ -115,198 +104,182 @@ class ScanFolderUseCase:
                 logger.debug(f"Не удалось сканировать {dir_path}: {e}")
                 continue
 
-            dir_entries = []
-            file_entries = []
-
+            skip_dot_dirs = bool(self.settings.get("skip_system_files", False))
+            dir_entries, file_entries = [], []
             for entry in entries:
-                if entry.is_dir(follow_symlinks=False):
-                    if entry.name in SKIP_DIRS or entry.name.startswith('.'):
-                        continue
-                    dir_entries.append(entry)
-                elif entry.is_file(follow_symlinks=False):
-                    file_entries.append(entry)
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if entry.name in SKIP_DIRS or (skip_dot_dirs and entry.name.startswith('.')):
+                            continue
+                        dir_entries.append(entry)
+                    elif entry.is_file(follow_symlinks=False):
+                        file_entries.append(entry)
+                except OSError:
+                    continue
 
             for d in reversed(dir_entries):
                 stack.append((Path(d.path), depth + 1))
-
             yield dir_path, dir_entries, file_entries
 
-    # ─────────────────────────────────────────────────────────────────
-    #  ФИЛЬТРАЦИЯ
-    # ─────────────────────────────────────────────────────────────────
-
+    # ------------------------------------------------------------------
+    # Фильтрация одного файла
+    # ------------------------------------------------------------------
     def _should_skip_file(self, entry: os.DirEntry) -> bool:
-        """Проверяет, нужно ли пропустить файл по настройкам (без syscall)."""
-        excluded = self.settings.get("excluded_extensions", "")
-        if isinstance(excluded, str) and excluded.strip():
-            exts = {ext.strip().lower().lstrip('.') for ext in excluded.split()}
-            name = entry.name
-            dot_idx = name.rfind('.')
-            if dot_idx > 0:
-                ext = name[dot_idx + 1:].lower()
-                if ext in exts:
-                    return True
+        """Проверяет, нужно ли пропустить файл по настройкам."""
+        if entry.name in SKIP_FILES:
+            return True
 
+        # Исключённые расширения
+        if self._excluded_exts_cache:
+            dot = entry.name.rfind('.')
+            if dot > 0 and entry.name[dot+1:].lower() in self._excluded_exts_cache:
+                return True
+
+        # Системные / скрытые
         if self.settings.get("skip_system_files", False):
             if entry.name.startswith('.'):
                 return True
             if os.name == 'nt':
                 try:
-                    stat_info = entry.stat(follow_symlinks=False)
-                    if hasattr(stat_info, 'st_file_attributes'):
-                        if stat_info.st_file_attributes & 2:
-                            return True
-                        if stat_info.st_file_attributes & 4:
+                    st = entry.stat(follow_symlinks=False)
+                    if hasattr(st, 'st_file_attributes'):
+                        if st.st_file_attributes & 2 or st.st_file_attributes & 4:
                             return True
                 except OSError:
                     pass
+
+        # Максимальный размер
+        max_mb = self.settings.get("max_file_size_mb", 0)
+        if max_mb > 0:
+            try:
+                if entry.stat(follow_symlinks=False).st_size > max_mb * 1024 * 1024:
+                    return True
+            except OSError:
+                return True
         return False
 
-    # ─────────────────────────────────────────────────────────────────
-    #  ОБРАБОТКА ОДНОГО ФАЙЛА (ЭТАП 2 — для ThreadPoolExecutor)
-    # ─────────────────────────────────────────────────────────────────
-
+    # ------------------------------------------------------------------
+    # Обработка одного файла (вызывается в потоках)
+    # ------------------------------------------------------------------
     def _process_single_file(self, entry: os.DirEntry, base_dir: Path,
-                             use_cache: bool = True) -> Optional[FileItem]:
-        """
-        Обрабатывает один файл: создаёт FileItem, категоризирует, читает метаданные.
-        ЭТАП 3: Проверяет кэш перед полной обработкой.
-        Thread-safe — вызывается из пула потоков.
-        """
-        # Проверка отмены внутри потока
+                             use_cache: bool = True,
+                             cache_records: Optional[List[Tuple[str, float, int, str, str, Optional[str]]]] = None,
+                             cache_lock: Optional[threading.Lock] = None) -> Optional[FileItem]:
         if self._cancelled:
             return None
-
-        # Ожидание если пауза
-        while not self._pause_event.is_set() and not self._cancelled:
-            self._pause_event.wait(0.1)
-
+        self._wait_if_paused()
         if self._cancelled:
             return None
 
         file_path = Path(entry.path)
-
         try:
-            stat_info = entry.stat(follow_symlinks=False)
+            st = entry.stat(follow_symlinks=False)
         except OSError:
             return None
 
-        mtime = stat_info.st_mtime
-        size = stat_info.st_size
+        mtime, size = st.st_mtime, st.st_size
 
-        # ── ЭТАП 3: Проверка кэша ──
-        if use_cache:
+        # Попытка взять из кэша
+        if use_cache and self._cache_manager is not None:
             cache = self._cache_manager.get_cache(base_dir)
             cached = cache.get_cached(file_path, mtime, size)
-
             if cached:
-                # Файл в кэше — возвращаем без обработки!
-                file_item = FileItem.from_path_with_stat(file_path, stat_info, base_dir)
-                object.__setattr__(file_item, 'category', cached['category'])
-                object.__setattr__(file_item, 'subcategory', cached['subcategory'])
-                if cached.get('date_taken'):
-                    object.__setattr__(file_item, 'date_taken', cached['date_taken'])
-                return file_item
+                item = FileItem.from_path_with_stat(file_path, st, base_dir)
+                object.__setattr__(item, 'category', cached['category'])
+                object.__setattr__(item, 'subcategory', cached['subcategory'])
+                raw_dt = cached.get('date_taken')
+                if raw_dt:
+                    if isinstance(raw_dt, str):
+                        try:
+                            raw_dt = datetime.fromisoformat(raw_dt)
+                        except ValueError:
+                            raw_dt = None
+                    object.__setattr__(item, 'date_taken', raw_dt)
+                return item
 
-        # ── Полная обработка (не в кэше или кэш отключен) ──
-        file_item = FileItem.from_path_with_stat(file_path, stat_info, base_dir)
+        # Полная обработка
+        item = FileItem.from_path_with_stat(file_path, st, base_dir)
+        cat, sub = self.categorizer.categorize(item)
+        object.__setattr__(item, 'category', cat)
+        object.__setattr__(item, 'subcategory', sub)
 
-        category, subcategory = self.categorizer.categorize(file_item)
-        object.__setattr__(file_item, 'category', category)
-        object.__setattr__(file_item, 'subcategory', subcategory)
+        if cat in MEDIA_CATEGORIES:
+            try:
+                date_taken = self.metadata_reader.read_date_taken(file_path)
+                object.__setattr__(item, 'date_taken', date_taken)
+            except Exception:
+                logger.debug(f"Ошибка чтения EXIF: {file_path}", exc_info=True)
+                object.__setattr__(item, 'error', 'EXIF read error')
+                object.__setattr__(item, 'date_taken', None)
 
-        date_taken = None
-        if category in MEDIA_CATEGORIES:
-            date_taken = self.metadata_reader.read_date_taken(file_path)
-            object.__setattr__(file_item, 'date_taken', date_taken)
+        # Буферизуем запись в кэш для пакетной вставки (или пишем сразу, если буфер не передан)
+        if use_cache and self._cache_manager is not None:
+            dt_iso = item.date_taken.isoformat() if isinstance(item.date_taken, datetime) else None
+            if cache_records is not None and cache_lock is not None:
+                with cache_lock:
+                    cache_records.append((str(file_path), mtime, size, cat, sub, dt_iso))
+            else:
+                cache = self._cache_manager.get_cache(base_dir)
+                cache.put_cached(file_path, mtime, size, cat, sub, dt_iso)
+        return item
 
-        # ── ЭТАП 3: Сохраняем в кэш ──
-        if use_cache:
-            cache = self._cache_manager.get_cache(base_dir)
-            cache.put_cached(
-                file_path, mtime, size,
-                category, subcategory,
-                date_taken.isoformat() if date_taken else None
-            )
-
-        return file_item
-
-    # ─────────────────────────────────────────────────────────────────
-    #  СБОР ВСЕХ ФАЙЛОВ (для многопоточной обработки)
-    # ─────────────────────────────────────────────────────────────────
-
+    # ------------------------------------------------------------------
+    # Сбор всех файлов (фаза 1)
+    # ------------------------------------------------------------------
     def _collect_all_files(self, source_path: Path, max_depth: int) -> List[os.DirEntry]:
-        """
-        Собирает все файлы из дерева через os.scandir (быстро, без обработки).
-        Используется как фаза 1 для многопоточной обработки.
-        """
         all_files: List[os.DirEntry] = []
-
-        for dir_path, dir_entries, file_entries in self._walk_scandir(source_path, max_depth):
+        for _, _, file_entries in self._walk_scandir(source_path, max_depth):
+            self._wait_if_paused()
             if self._cancelled:
-                raise DomainError(ErrorCode.OPERATION_CANCELLED, "Сканирование отменено пользователем")
-
+                raise DomainError(ErrorCode.OPERATION_CANCELLED, "Сканирование отменено")
             for entry in file_entries:
                 if self._should_skip_file(entry):
                     with self._stats_lock:
                         self._stats['files_skipped'] += 1
                     continue
                 all_files.append(entry)
-
         return all_files
 
-    # ─────────────────────────────────────────────────────────────────
-    #  ОСНОВНОЙ ЦИКЛ СКАНИРОВАНИЯ (ЭТАП 2 — многопоточный)
-    # ─────────────────────────────────────────────────────────────────
-
+    # ------------------------------------------------------------------
+    # Главный метод
+    # ------------------------------------------------------------------
     def execute(self, source_path: Path,
                 progress_callback: Optional[Callable[[int, int, str, str], None]] = None) -> List[FileItem]:
-        """
-        Сканирует папку с многопоточной обработкой файлов.
-
-        Алгоритм:
-        1. Фаза обнаружения: os.scandir собирает все пути (быстро, 1 поток)
-        2. Фаза обработки: ThreadPoolExecutor обрабатывает файлы параллельно (N потоков)
-
-        Args:
-            source_path: Корневая папка для сканирования
-            progress_callback: Callback(current, total, stage, filename)
-
-        Returns:
-            Список FileItem с категориями и метаданными
-        """
+        reset_debug_stats()
         self._cancelled = False
+        self._shutting_down = False
         self._pause_event.set()
         with self._stats_lock:
             self._stats = {'files_skipped': 0}
             self._category_stats = {}
+        self._total_size_accumulator = 0
+        self._excluded_exts_cache = self._parse_excluded_extensions()
 
         max_depth = self.settings.get("max_scan_depth", 0)
-        use_cache = self.settings.get("use_incremental_scan", True)
+        use_cache = (
+            self.settings.get("enable_cache", self.settings.get("use_incremental_scan", True))
+            and self._cache_manager is not None
+        )
 
-        logger.debug(f"Начинаем сканирование (многопоточное): {source_path}, кэш={'вкл' if use_cache else 'выкл'}")
-
-        # ── Инициализация Progress Tracker ──
-        tracker = ProgressTracker(None, min_interval_ms=PROGRESS_INTERVAL_TIME_MS)
+        logger.debug(f"Сканирование: {source_path}, кэш={'вкл' if use_cache else 'выкл'}")
 
         if progress_callback:
-            progress_callback(0, 0, "Сканирование файлов", "Обнаружение файлов...")
+            progress_callback(0, 0, "Сканирование файлов", "Обнаружение...")
 
-        # ── ФАЗА 1: Обнаружение файлов (os.scandir, 1 поток) ──
+        # Фаза 1 – сбор путей
         try:
             all_files = self._collect_all_files(source_path, max_depth)
         except DomainError:
-            return []  # Отменено
+            return []
 
         total_files = len(all_files)
-        logger.debug(f"Обнаружено {total_files} файлов для обработки")
+        logger.debug(f"Обнаружено {total_files} файлов")
 
-        # ── ЭТАП 3: Инвалидация устаревших записей ──
+        # Инвалидация кэша (ЭТАП 3)
         if use_cache:
             current_paths = {str(Path(e.path)) for e in all_files}
             cache = self._cache_manager.get_cache(source_path)
             cache.invalidate_stale(current_paths)
-            logger.debug(f"Кэш инвалидирован для {source_path}")
 
         if progress_callback:
             progress_callback(0, total_files, "Сканирование файлов", f"Обработка {total_files} файлов...")
@@ -316,155 +289,161 @@ class ScanFolderUseCase:
                 progress_callback(0, 0, "Сканирование файлов", "Файлы не найдены")
             return []
 
-        # ── ФАЗА 2: Многопоточная обработка ──
         items: List[FileItem] = []
         processed = 0
-        last_progress_time = 0.0
+        pending_cache: List[Tuple[str, float, int, str, str, Optional[str]]] = []
+        cache_lock = threading.Lock()
+        last_progress_emit = time.monotonic()
+        emit_interval = PROGRESS_INTERVAL_TIME_MS / 1000.0
 
-        # Авто-настройка количества потоков
+        # Настройка числа потоков (при авто=0 учитываем тип диска, если доступен DiskDetector)
         cpu_count = os.cpu_count() or 4
         thread_count = self.settings.get("thread_count", 0)
-        if thread_count <= 0:
-            # Авто: 75% от CPU, но не больше 16
-            max_workers = max(2, min(int(cpu_count * 0.75), 16))
-        else:
+        if thread_count > 0:
             max_workers = min(thread_count, 16)
-
-        # Включаем многопоточность только если файлов достаточно
+        elif self._disk_detector is not None:
+            try:
+                profile = self._disk_detector.get_performance_profile(source_path)
+                max_workers = max(2, min(int(profile.scan_threads), 16))
+            except Exception:
+                max_workers = max(2, min(int(cpu_count * 0.75), 16))
+        else:
+            max_workers = max(2, min(int(cpu_count * 0.75), 16))
         use_multithread = total_files >= MIN_FILES_FOR_MULTITHREAD
-
         logger.info(f"Обработка: {'многопоточная' if use_multithread else 'однопоточная'}, "
-                    f"потоков={max_workers}, файлов={total_files}")
+                    f"потоков={max_workers}")
 
+        # Фаза 2 – обработка
         if use_multithread:
-            # ── Многопоточная обработка ──
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-                self._executor = executor
-
-                # Отправляем все файлы в executor
-                future_to_entry = {
-                    executor.submit(self._process_single_file, entry, source_path, use_cache): entry
-                    for entry in all_files
-                }
-
-                # Собираем результаты по мере завершения
-                for future in concurrent.futures.as_completed(future_to_entry):
+            self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
+            futures = {}   # Future -> entry
+            try:
+                # Отправка задач
+                for entry in all_files:
                     if self._cancelled:
-                        executor.shutdown(wait=False, cancel_futures=True)
                         break
+                    fut = self._executor.submit(
+                        self._process_single_file, entry, source_path, use_cache, pending_cache, cache_lock
+                    )
+                    futures[fut] = entry
 
+                # Сбор результатов
+                for fut in concurrent.futures.as_completed(futures):
+                    if self._cancelled:
+                        self._shutdown_executor_graceful(wait=False)
+                        break
+                    entry = futures.pop(fut, None)   # сразу освобождаем память
+                    if entry is None:
+                        continue
                     try:
-                        file_item = future.result(timeout=30)
-                        if file_item is not None:
-                            items.append(file_item)
-
-                            # Thread-safe обновление статистики
+                        item = fut.result(timeout=30)
+                        if item is not None:
+                            items.append(item)
+                            self._total_size_accumulator += item.size
                             with self._stats_lock:
-                                cat = file_item.category
+                                cat = item.category
                                 if cat not in self._category_stats:
                                     self._category_stats[cat] = [0, 0]
                                 self._category_stats[cat][0] += 1
-                                self._category_stats[cat][1] += file_item.size
+                                self._category_stats[cat][1] += item.size
                     except concurrent.futures.TimeoutError:
-                        logger.warning("Таймаут обработки файла")
-                        continue
-                    except Exception as e:
-                        logger.debug(f"Ошибка обработки файла: {e}")
+                        logger.warning(f"Таймаут: {entry.name}")
+                    except Exception:
+                        logger.debug(f"Ошибка: {entry.name}", exc_info=True)
                         continue
 
                     processed += 1
-                    total_size = sum(item.size for item in items) if items else 0
+                    now = time.monotonic()
+                    if progress_callback and (now - last_progress_emit >= emit_interval or processed == total_files):
+                        last_progress_emit = now
+                        progress_callback(processed, total_files, "Сканирование файлов", str(entry.path))
 
-                    # Обновляем Progress Tracker
-                    tracker.update(processed, total_files, str(future_to_entry[future].path), total_size)
-
-                    # Прогресс через tracker (throttled 250 мс)
-                    if progress_callback and tracker._last_emit > 0:
-                        progress_callback(
-                            processed, total_files,
-                            "Сканирование файлов",
-                            str(future_to_entry[future].path)
-                        )
-
-                self._executor = None
+            finally:
+                self._shutdown_executor_graceful(wait=True)
+                futures.clear()
         else:
-            # ── Однопоточная обработка (для малых папок) ──
+            # Однопоточный режим
             for entry in all_files:
                 if self._cancelled:
                     break
-
-                file_item = self._process_single_file(entry, source_path, use_cache)
-                if file_item is None:
-                    continue
-
-                items.append(file_item)
-
-                with self._stats_lock:
-                    cat = file_item.category
-                    if cat not in self._category_stats:
-                        self._category_stats[cat] = [0, 0]
-                    self._category_stats[cat][0] += 1
-                    self._category_stats[cat][1] += file_item.size
-
+                item = self._process_single_file(entry, source_path, use_cache, pending_cache, cache_lock)
                 processed += 1
-                total_size = sum(item.size for item in items) if items else 0
+                if item is not None:
+                    items.append(item)
+                    self._total_size_accumulator += item.size
+                    with self._stats_lock:
+                        cat = item.category
+                        if cat not in self._category_stats:
+                            self._category_stats[cat] = [0, 0]
+                        self._category_stats[cat][0] += 1
+                        self._category_stats[cat][1] += item.size
 
-                # Обновляем Progress Tracker
-                tracker.update(processed, total_files, str(entry.path), total_size)
+                now = time.monotonic()
+                if progress_callback and (now - last_progress_emit >= emit_interval or processed == total_files):
+                    last_progress_emit = now
+                    progress_callback(processed, total_files, "Сканирование файлов", str(entry.path))
 
-                # Прогресс через tracker
-                if progress_callback and tracker._last_emit > 0:
-                    progress_callback(
-                        processed, total_files,
-                        "Сканирование файлов",
-                        str(entry.path)
-                    )
+        if use_cache and self._cache_manager is not None and pending_cache:
+            try:
+                self._cache_manager.get_cache(source_path).bulk_insert(pending_cache)
+            except Exception as e:
+                logger.warning(f"Ошибка пакетной записи в кэш: {e}")
 
-        # ── Финальный вызов ──
         if progress_callback:
-            progress_callback(processed, processed, "Сканирование файлов", "")
+            progress_callback(processed, total_files, "Сканирование файлов", "")
 
-        # ── Сохранение debug-статистики ──
         try:
             save_debug_stats()
         except Exception as e:
             logger.debug(f"save_debug_stats failed: {e}")
 
+        skipped_by_filter = self._stats.get('files_skipped', 0)
+        other_count = self._category_stats.get(CATEGORY_OTHER, [0, 0])[0]
+        if skipped_by_filter > 0:
+            logger.info(f"Пропущено по фильтрам и исключениям: {skipped_by_filter} файлов")
+        if other_count > 0:
+            logger.info(f"Обнаружено редких/неизвестных форматов (категория «Прочее»): {other_count} файлов")
         logger.info(f"Сканирование завершено: {processed} файлов обработано")
         return items
 
-    # ─────────────────────────────────────────────────────────────────
-    #  УПРАВЛЕНИЕ
-    # ─────────────────────────────────────────────────────────────────
-
     def _wait_if_paused(self):
-        """Ожидание если операция приостановлена."""
         while not self._pause_event.is_set() and not self._cancelled:
-            self._pause_event.wait(0.2)
+            self._pause_event.wait(0.1)
 
+    def _shutdown_executor_graceful(self, wait: bool = True):
+        """Потокобезопасное завершение пула (без удержания лока во время ожидания)."""
+        with self._executor_lock:
+            if self._executor is None or (self._shutting_down and not wait):
+                return
+            self._shutting_down = True
+            executor = self._executor
+            if wait:
+                self._executor = None
+        try:
+            executor.shutdown(wait=wait, cancel_futures=self._cancelled or not wait)
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------
+    # Управление
+    # ------------------------------------------------------------------
     def pause(self):
-        """Приостанавливает сканирование."""
         self._pause_event.clear()
 
     def resume(self):
-        """Возобновляет сканирование."""
         self._pause_event.set()
 
     def cancel(self):
-        """Отменяет сканирование (включая executor)."""
         self._cancelled = True
         self._pause_event.set()
-
-        # Отменяем все будущие задачи в executor
-        if self._executor:
-            self._executor.shutdown(wait=False, cancel_futures=True)
-            logger.debug("Executor shutdown с отменой задач")
+        self._shutdown_executor_graceful(wait=False)
 
     def get_current_category_stats(self) -> Dict[str, Tuple[int, int]]:
-        """Возвращает текущую статистику по категориям."""
         with self._stats_lock:
-            return dict(self._category_stats)
+            return {cat: (vals[0], vals[1]) for cat, vals in self._category_stats.items()}
 
     def update_settings(self, new_settings: Dict[str, Any]):
-        """Обновляет настройки."""
         self.settings.update(new_settings)
+        self._excluded_exts_cache = self._parse_excluded_extensions()
+        if hasattr(self.categorizer, "update_settings"):
+            self.categorizer.update_settings(new_settings)

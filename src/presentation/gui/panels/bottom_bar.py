@@ -10,6 +10,7 @@
 """
 import time
 from datetime import datetime
+from loguru import logger
 
 from PyQt6.QtCore import Qt, pyqtSlot, QTimer
 from PyQt6.QtGui import QPainter, QColor, QLinearGradient, QBrush, QPen, QRadialGradient
@@ -19,7 +20,6 @@ from src.presentation.gui.widgets.detailed_train_progress import DetailedSteamLo
 from src.presentation.gui.widgets.steampunk_percent_widget import SteampunkPercentWidget
 from src.presentation.gui.widgets.steampunk_eta_widget import SteampunkEtaWidget
 from src.presentation.gui.widgets.steampunk_datetime_widget import SteampunkDateTimeWidget
-from src.presentation.gui.theme import C
 
 
 class BottomBar(QWidget):
@@ -140,7 +140,16 @@ class BottomBar(QWidget):
         try:
             self.datetime_display.set_time(self._current_time)
         except Exception as e:
-            print(f"BottomBar clock error: {e}")
+            logger.debug(f"BottomBar clock error: {e}")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._clock_timer.isActive():
+            self._clock_timer.start(1000)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._clock_timer.stop()
 
     def set_overall_progress(self, percent: int):
         """Устанавливает процент выполнения (0–100)."""
@@ -149,21 +158,25 @@ class BottomBar(QWidget):
             self.progress.set_value(percent)
             self.percent_display.set_value(percent)
         except Exception as e:
-            print(f"BottomBar progress error: {e}")
+            logger.debug(f"BottomBar progress error: {e}")
 
     def set_eta_seconds(self, seconds: int):
-        """Устанавливает ETA в секундах. Троттлинг: не чаще 1 раза в секунду."""
+        """Устанавливает ETA в секундах. Сброс на 0 выполняется без троттлинга."""
         seconds = max(0, int(seconds))
         now = time.time()
-        if (seconds == self._current_eta_seconds
-                or now - self._last_eta_update < self._eta_update_interval):
+        if seconds > 0 and (
+            seconds == self._current_eta_seconds
+            or now - self._last_eta_update < self._eta_update_interval
+        ):
+            return
+        if seconds == 0 and self._current_eta_seconds == 0:
             return
         self._last_eta_update = now
         self._current_eta_seconds = seconds
         try:
             self.eta_display.set_eta_seconds(seconds)
         except Exception as e:
-            print(f"BottomBar ETA error: {e}")
+            logger.debug(f"BottomBar ETA error: {e}")
 
     @pyqtSlot(datetime)
     def set_time(self, dt: datetime):
@@ -172,7 +185,7 @@ class BottomBar(QWidget):
             self._current_time = dt
             self.datetime_display.set_time(dt)
         except Exception as e:
-            print(f"BottomBar set_time error: {e}")
+            logger.debug(f"BottomBar set_time error: {e}")
 
     def reset_eta(self):
         """Сбрасывает ETA на 0."""
@@ -181,13 +194,27 @@ class BottomBar(QWidget):
         try:
             self.eta_display.set_eta_seconds(0)
         except Exception as e:
-            print(f"BottomBar reset_eta error: {e}")
+            logger.debug(f"BottomBar reset_eta error: {e}")
 
     def reset_all(self):
-        """Сбрасывает все индикаторы в начальное состояние."""
-        self.set_overall_progress(0)
+        """Сбрасывает все индикаторы (включая паровоз) в начальное состояние."""
+        self.progress.reset()
         self.reset_eta()
         try:
-            self.percent_display.set_value(0)   # ИСПРАВЛЕНО: ранее не сбрасывался
+            self.percent_display.set_value(0)
         except Exception as e:
-            print(f"BottomBar reset_all error: {e}")
+            logger.debug(f"BottomBar reset_all error: {e}")
+
+    def set_engine_state(self, mode: str) -> None:
+        """Управляет двигателем паровоза ('running', 'paused', 'stopping', 'completed', 'idle')."""
+        if hasattr(self.progress, "set_engine_state"):
+            self.progress.set_engine_state(mode)
+
+    def set_animations_enabled(self, enabled: bool) -> None:
+        if hasattr(self.progress, "set_animations_enabled"):
+            self.progress.set_animations_enabled(enabled)
+        elif hasattr(self.progress, "pause") and hasattr(self.progress, "resume"):
+            if enabled:
+                self.progress.resume()
+            else:
+                self.progress.pause()

@@ -57,7 +57,6 @@ class TemperatureInfo:
 
 @dataclass
 class DiskDetails(DiskInfo):
-    model: str = ""
     serial: str = ""
     interface: str = ""
     media_type: str = ""

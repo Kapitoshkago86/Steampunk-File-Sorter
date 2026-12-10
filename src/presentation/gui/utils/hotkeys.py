@@ -7,7 +7,6 @@
 """
 
 from PyQt6.QtGui import QKeySequence, QShortcut
-from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QMainWindow
 
 class HotkeyManager:
@@ -35,5 +34,15 @@ class HotkeyManager:
         """
         self.add_shortcut("Ctrl+O", integrated_window._choose_source)
         self.add_shortcut("Ctrl+S", integrated_window._start_sort)
-        self.add_shortcut("Ctrl+C", integrated_window._cancel_all)
+        # Не перехватываем Ctrl+C — оставляем стандартное копирование в полях и журнале
+        self.add_shortcut("Escape", integrated_window._cancel_all)
+        self.add_shortcut("Ctrl+Shift+C", integrated_window._cancel_all)
         self.add_shortcut("F1", integrated_window._show_about_dialog)
+        if hasattr(integrated_window, "_refresh_hardware"):
+            self.add_shortcut("F5", integrated_window._refresh_hardware)
+        if hasattr(integrated_window, "_on_expert_mode_requested"):
+            self.add_shortcut("Ctrl+E", integrated_window._on_expert_mode_requested)
+        if hasattr(integrated_window, "_on_log_requested"):
+            self.add_shortcut("Ctrl+L", integrated_window._on_log_requested)
+        if hasattr(integrated_window, "_undo_last_sort"):
+            self.add_shortcut("Ctrl+Z", integrated_window._undo_last_sort)

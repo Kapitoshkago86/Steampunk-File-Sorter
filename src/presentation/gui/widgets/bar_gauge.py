@@ -38,13 +38,13 @@ class BarGauge(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
 
+        # Метки (пергаментные) — сначала задаём шрифт, затем измеряем метрики
+        p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         fm = p.fontMetrics()
         lh = fm.height()
         by = lh - 4
-        bh = h - by - 4
+        bh = max(8, h - by - 4)
 
-        # Метки (пергаментные)
-        p.setFont(QFont("Courier New", 9, QFont.Weight.Bold))
         p.setPen(QPen(C.TXT_DIM))
         if self.lbl_l:
             p.drawText(4, lh - 2, self.lbl_l)
@@ -69,7 +69,8 @@ class BarGauge(QWidget):
         p.drawRoundedRect(inner_rect, 2, 2)
 
         # ── Заливка (Индикатор) ──
-        val_w = (self.value / self.max_v) * (w - 10)
+        ratio = max(0.0, min(1.0, self.value / self.max_v)) if self.max_v > 0 else 0.0
+        val_w = ratio * max(0.0, w - 10)
         if val_w > 0:
             c_main, c_dark = self._fill_colors()
             ig = QLinearGradient(0, by + 5, 0, by + bh - 5)

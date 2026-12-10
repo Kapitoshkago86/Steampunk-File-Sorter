@@ -9,8 +9,9 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Union, Optional, Callable, Tuple
+from typing import AbstractSet, Callable, Optional, Tuple, Union
 from functools import lru_cache
+import uuid
 try:
     from loguru import logger
 except ImportError:
@@ -57,10 +58,13 @@ def sanitize_filename(filename: str, max_length: int = MAX_FILENAME_LENGTH,
 
     name, ext = os.path.splitext(filename)
 
-    # Удаляем недопустимые символы
+    # Удаляем недопустимые символы из имени и расширения
     name = re.sub(INVALID_FS_CHARS, replacement_char, name)
     name = re.sub(rf'{re.escape(replacement_char)}+', replacement_char, name)
     name = name.strip('. ')
+    if ext:
+        ext_body = re.sub(INVALID_FS_CHARS, replacement_char, ext.lstrip('.')).strip('. ')
+        ext = f".{ext_body}" if ext_body else ""
 
     if not name:
         name = "file"
@@ -72,6 +76,9 @@ def sanitize_filename(filename: str, max_length: int = MAX_FILENAME_LENGTH,
 
     # Обрезка длинных имён
     max_name_length = max_length - len(ext)
+    if max_name_length <= 0:
+        # Расширение само превышает max_length — обрезаем всю строку безопасно
+        return (name + ext)[:max(1, max_length)]
     if len(name) > max_name_length:
         logger.debug(f"Имя файла обрезано с {len(name)} до {max_name_length} символов")
         if max_name_length > 10:
@@ -97,13 +104,20 @@ def validate_path(path: Union[str, Path], check_exists: bool = False) -> bool:
     path_str = str(path_obj)
 
     if path_str in ('', '.'):
-        logger.warning(f"Путь после преобразования пуст или равен '.'")
+        logger.warning("Путь после преобразования пуст или равен '.'")
         return False
 
     name = path_obj.name
     if re.search(INVALID_FS_CHARS, name):
         logger.error(f"Имя файла содержит недопустимые символы: {name}")
         return False
+
+    # Проверяем промежуточные компоненты пути (без буквы диска и корневого разделителя)
+    parts_to_check = path_obj.parts[1:] if (path_obj.drive or path_obj.root) else path_obj.parts
+    for part in parts_to_check:
+        if re.search(INVALID_FS_CHARS, part):
+            logger.error(f"Компонент пути содержит недопустимые символы: {part}")
+            return False
 
     if any(ord(c) < 0x20 for c in path_str):
         logger.error(f"Путь содержит управляющие символы: {path}")
@@ -114,7 +128,7 @@ def validate_path(path: Union[str, Path], check_exists: bool = False) -> bool:
         logger.error(f"Путь содержит зарезервированное имя Windows: {path}")
         return False
 
-    if len(path_str) > MAX_PATH_WINDOWS:
+    if len(path_str) >= MAX_PATH_WINDOWS:
         extended = ensure_max_path(path_obj)
         if len(str(extended)) > _MAX_EXTENDED_PATH_LENGTH:
             logger.error(f"Путь превышает максимальную длину даже с префиксом \\?\\: {path}")
@@ -162,21 +176,71 @@ def are_paths_nested(path1: Union[str, Path], path2: Union[str, Path]) -> bool:
     """
     return is_subpath(path1, path2) or is_subpath(path2, path1)
 
+
+def normalize_drive_input(text: str) -> str:
+    """Нормализует ввод вида 'D:' в 'D:\\' на Windows."""
+    cleaned = text.strip().strip('"') if text else ""
+    if len(cleaned) == 2 and cleaned[0].isalpha() and cleaned[1] == ':':
+        return cleaned + "\\"
+    return cleaned
+
+
+def is_drive_root(path: Union[str, Path]) -> bool:
+    """Возвращает True, если путь указывает на корень диска (например, C:\\ или D:\\)."""
+    try:
+        p = Path(path).resolve(strict=False)
+        return p.parent == p
+    except Exception:
+        return False
+
+
+def is_forbidden_sort_nesting(src: Union[str, Path], dest: Union[str, Path]) -> bool:
+    """
+    Запрещает совпадение или вложенность путей, но разрешает сортировку
+    целого диска (корня тома) в отдельную папку на этом же диске (например D:\\ -> D:\\Sorted).
+    """
+    src_p = Path(src).resolve(strict=False)
+    dest_p = Path(dest).resolve(strict=False)
+    if src_p == dest_p:
+        return True
+    if is_drive_root(src_p) and dest_p.is_relative_to(src_p):
+        return False
+    return are_paths_nested(src_p, dest_p)
+
+def normalize_dest_key(path: Union[str, Path]) -> str:
+    """Детерминированный канонический ключ пути (без гонок Win32 \\\\?\\\\ и регистра)."""
+    s = os.path.normpath(os.path.abspath(str(path)))
+    if s.startswith(UNC_PREFIX):
+        s = '\\\\' + s[len(UNC_PREFIX):]
+    elif s.startswith(LONG_PATH_PREFIX):
+        s = s[len(LONG_PATH_PREFIX):]
+    return os.path.normcase(s)
+
+
+def _is_dest_available(dest: Path, reserved: Optional[AbstractSet[str]] = None) -> bool:
+    if dest.exists():
+        return False
+    if reserved is None:
+        return True
+    key = normalize_dest_key(dest)
+    return key not in reserved and str(dest) not in reserved
+
+
 def get_unique_destination(
     target_dir: Union[str, Path],
     filename: str,
     max_attempts: int = 100,
-    template: Optional[Callable[[str, int], str]] = None
+    template: Optional[Callable[[str, int], str]] = None,
+    reserved: Optional[AbstractSet[str]] = None,
 ) -> Path:
-    """Генерирует уникальное имя файла, если файл уже существует."""
+    """Генерирует уникальное имя файла, если файл уже существует или зарезервирован."""
     target_dir = Path(target_dir)
     dest = target_dir / filename
 
-    if not dest.exists():
+    if _is_dest_available(dest, reserved):
         return dest
 
-    stem = dest.stem
-    suffix = dest.suffix
+    stem, suffix = split_extension(filename)
 
     for attempt in range(1, max_attempts + 1):
         if template is None:
@@ -184,8 +248,14 @@ def get_unique_destination(
         else:
             new_name = template(filename, attempt)
         dest = target_dir / new_name
-        if not dest.exists():
+        if _is_dest_available(dest, reserved):
             return dest
+
+    if template is None:
+        for _ in range(16):
+            dest = target_dir / f"{stem}_{uuid.uuid4().hex[:8]}{suffix}"
+            if _is_dest_available(dest, reserved):
+                return dest
 
     raise RuntimeError(
         f"Не удалось сгенерировать уникальное имя для {filename} "
@@ -194,10 +264,14 @@ def get_unique_destination(
 
 def split_extension(filename: str) -> Tuple[str, str]:
     """Разделяет имя файла и расширение (поддерживает составные расширения)."""
-    compound_exts = ['.tar.gz', '.tar.bz2', '.tar.xz', '.log.1', '.log.2']
+    compound_exts = (
+        '.tar.gz', '.tar.bz2', '.tar.xz', '.tar.zst', '.tar.lz', '.tar.lzma',
+        '.fb2.zip', '.d.ts', '.d.mts', '.d.cts', '.log.1', '.log.2',
+    )
+    lower_name = filename.lower()
     for ext in compound_exts:
-        if filename.endswith(ext):
-            return filename[:-len(ext)], ext
+        if lower_name.endswith(ext) and len(filename) > len(ext):
+            return filename[:-len(ext)], filename[-len(ext):]
 
     p = Path(filename)
     return p.stem, p.suffix
@@ -219,6 +293,12 @@ def get_safe_filename_from_path(path: Union[str, Path]) -> str:
 
 def is_valid_filename(filename: str) -> bool:
     """Проверяет, является ли имя файла допустимым."""
+    if not filename or filename in ('.', '..'):
+        return False
+
+    if filename.endswith((' ', '.')):
+        return False
+
     if re.search(INVALID_FS_CHARS, filename):
         return False
 
@@ -230,6 +310,21 @@ def is_valid_filename(filename: str) -> bool:
         return False
 
     return True
+
+
+def shorten_path_if_needed(dest: Union[str, Path], max_length: int = MAX_PATH_WINDOWS) -> Path:
+    """Безопасно укорачивает имя файла, если полный путь превышает max_length."""
+    dest_path = Path(dest)
+    if max_length <= 0 or len(str(dest_path)) <= max_length:
+        return dest_path
+
+    parent_len = len(str(dest_path.parent)) + 1  # +1 для разделителя
+    avail_name_len = max_length - parent_len
+    if avail_name_len <= 8:
+        return dest_path
+
+    shortened_name = sanitize_filename(dest_path.name, max_length=avail_name_len)
+    return dest_path.parent / shortened_name
 
 def resolve_and_validate_path(
     path: Union[str, Path],
@@ -252,6 +347,23 @@ def resolve_and_validate_path(
         logger.error(f"Ошибка валидации пути {path}: {e}")
         return None
 
+def get_app_data_dir(project_root: Optional[Path] = None) -> Path:
+    """
+    Возвращает каталог для пользовательских данных (настройки, кэш, логи).
+    В frozen PyInstaller-сборке использует пользовательский каталог (%LOCALAPPDATA%),
+    в dev-режиме — корень проекта.
+    """
+    if getattr(sys, "frozen", False):
+        if sys.platform == "win32":
+            base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        else:
+            base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+        return base / "FileSorterPro"
+    if project_root is not None:
+        return Path(project_root)
+    return Path(__file__).resolve().parent.parent.parent.parent
+
+
 __all__ = [
     'ensure_max_path',
     'sanitize_filename',
@@ -259,10 +371,16 @@ __all__ = [
     'safe_relative_path',
     'is_subpath',
     'are_paths_nested',
+    'normalize_drive_input',
+    'is_drive_root',
+    'is_forbidden_sort_nesting',
     'get_unique_destination',
+    'normalize_dest_key',
     'split_extension',
     'normalize_path',
     'get_safe_filename_from_path',
     'is_valid_filename',
+    'shorten_path_if_needed',
     'resolve_and_validate_path',
+    'get_app_data_dir',
 ]

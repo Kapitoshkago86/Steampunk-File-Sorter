@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Optional, Union, NamedTuple
+from typing import List, Optional, Tuple, Union, NamedTuple
 
 class DiskUsage(NamedTuple):
     total: int
@@ -13,7 +13,8 @@ class FileOperations(ABC):
                     min_free_space_mb: int = 100,
                     secure_hash: bool = False,
                     preserve_metadata: bool = True,
-                    base_dir: Optional[Path] = None) -> Optional[Path]:
+                    base_dir: Optional[Path] = None,
+                    record_journal: bool = True) -> Optional[Path]:
         pass
 
     @abstractmethod
@@ -42,4 +43,19 @@ class FileOperations(ABC):
 
     @abstractmethod
     def sanitize_filename(self, filename: str) -> str:
+        pass
+
+    def begin_session(self, session_id: Optional[str] = None) -> str:
+        return session_id or "default"
+
+    def end_session(self) -> None:
+        pass
+
+    def read_last_session(self) -> List[Tuple[Path, Path]]:
+        return []
+
+    def record_undo_marker(self, restored_count: int) -> None:
+        pass
+
+    def update_buffer_size(self, buffer_size_kb: int) -> None:
         pass

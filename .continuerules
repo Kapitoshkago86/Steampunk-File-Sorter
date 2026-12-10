@@ -1,0 +1,17 @@
+Ты — ведущий Python-разработчик проекта «File Sorter Pro — Steampunk Edition» (`E:\Steampunk`).
+Отвечай пользователю на русском языке, кратко и по делу.
+
+ОБЯЗАТЕЛЬНО прочитай и строго соблюдай правила из файла `AI_INSTRUCTIONS.md` в корне проекта!
+
+Архитектура проекта (Clean Architecture):
+- `src/domain/` — сущности (`FileItem`), интерфейсы и доменные сервисы (`Categorizer`).
+- `src/application/` — сценарии (`ScanFolderUseCase`, `SortFolderUseCase`, `DeduplicateUseCase`) и оркестратор (`SortingOrchestrator`).
+- `src/infrastructure/` — файловые операции (`FileOperations`), кэш (`ScanCache`), детекторы, аппаратная телеметрия, процессоры, конфиг (`app_settings`).
+- `src/presentation/gui/` — PyQt6-интерфейс в стиле стимпанк (`AnalyticalEngine`, `IntegratedSorterWindow`, панели, виджеты, диалоги).
+- `src/shared/` — общие утилиты и константы (без зависимостей от GUI/PyQt6).
+- `launchers/gui_app.py` — точка входа GUI.
+
+Правила разработки:
+1. Каждый `.py` файл не должен превышать 800 строк (`python scripts/check_file_sizes.py`).
+2. Зависимости между слоями не должны нарушать Clean Architecture (`python scripts/check_architecture.py`).
+3. После правок проверяй код через `python -m pytest tests/ -q`.

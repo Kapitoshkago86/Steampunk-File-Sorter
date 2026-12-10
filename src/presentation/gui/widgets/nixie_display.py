@@ -58,6 +58,9 @@ class NixieTube(QWidget):
 
         self.setFixedSize(tube_w, int(tube_w * 1.9))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self._flash_timer = QTimer(self)
+        self._flash_timer.setSingleShot(True)
+        self._flash_timer.timeout.connect(self._clear_flash)
 
     def set_char(self, c: str):
         """
@@ -81,8 +84,7 @@ class NixieTube(QWidget):
         if not self._flash_active:
             self._flash = 0.5
             self._flash_active = True
-            # Гашение через 150 мс
-            QTimer.singleShot(150, self._clear_flash)
+            self._flash_timer.start(150)
             self.update()
 
     def _clear_flash(self):
@@ -122,6 +124,7 @@ class NixieTube(QWidget):
         fg.setColorAt(0.5, QColor(20, 15, 10, 150))
         fg.setColorAt(1, QColor(40, 30, 20, 180))
         p.fillPath(flask, QBrush(fg))
+        p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QColor(100, 80, 60, 100), 1.2))
         p.drawPath(flask)
 
@@ -188,8 +191,8 @@ class NixieDisplay(QWidget):
     """
 
     # Константы
-    DEBOUNCE_MS = 200        # Минимальный интервал между обновлениями
-    FLICKER_INTERVAL_MS = 80 # Частота обновления мерцания
+    DEBOUNCE_MS = NIXIE_DEBOUNCE_MS              # Минимальный интервал между обновлениями
+    FLICKER_INTERVAL_MS = NIXIE_FLICKER_INTERVAL_MS  # Частота обновления мерцания
     MAX_DISPLAY_VALUE = 999999  # Максимум для num_tubes=6 без суффиксов
 
     def __init__(self, title: str = "", tube_size: int = 20, num_tubes: int = 6, parent=None):
@@ -204,15 +207,19 @@ class NixieDisplay(QWidget):
         self._title = title
         self._num_tubes = num_tubes
         self._tube_size = tube_size
-        self._value = 0
+        self._value = None
 
-        # Debounce
+        # Debounce с отложенным доотправлением последнего значения
         self._last_update_time = 0.0
+        self._pending_value = None
+        self._debounce_timer = QTimer(self)
+        self._debounce_timer.setSingleShot(True)
+        self._debounce_timer.timeout.connect(self._flush_pending_value)
 
-        # Единый таймер мерцания для всех ламп
+        # Единый таймер мерцания для всех ламп (запускается в showEvent)
+        self._animations_enabled = True
         self._flicker_timer = QTimer(self)
         self._flicker_timer.timeout.connect(self._update_flicker)
-        self._flicker_timer.start(self.FLICKER_INTERVAL_MS)
 
         # Фазы мерцания для каждой лампы (чтобы мерцали несинхронно)
         self._flicker_phases: list[float] = []
@@ -227,8 +234,8 @@ class NixieDisplay(QWidget):
             tl = QLabel(title)
             tl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             tl.setStyleSheet(
-                f"font-family:'Courier New'; font-size:8px; font-weight:bold; "
-                f"color:#a08050; letter-spacing:1px; background:transparent;"
+                "font-family:'Courier New'; font-size:8px; font-weight:bold; "
+                "color:#a08050; letter-spacing:1px; background:transparent;"
             )
             lo.addWidget(tl)
 
@@ -271,21 +278,27 @@ class NixieDisplay(QWidget):
         if needs_repaint:
             self.update()
 
-    def set_value(self, val):
+    def _flush_pending_value(self):
+        if self._pending_value is not None:
+            val = self._pending_value
+            self._pending_value = None
+            self.set_value(val, force=True)
+
+    def set_value(self, val, force: bool = False):
         """
         Устанавливает числовое значение с debounce и компактным форматированием.
-
-        Форматирование:
-        - До 999 999: обычные цифры с пробелами (1 234)
-        - Свыше: компактный формат (1.2M, 345K)
-
-        Args:
-            val: Число для отображения (int, float, или строка)
+        Гарантирует доставку последнего значения даже при частых обновлениях.
         """
-        # Debounce: не обновлять чаще чем раз в 200 мс
         now = time.time()
-        if now - self._last_update_time < self.DEBOUNCE_MS / 1000:
+        elapsed_ms = (now - self._last_update_time) * 1000.0
+        if not force and elapsed_ms < self.DEBOUNCE_MS:
+            self._pending_value = val
+            if not self._debounce_timer.isActive():
+                self._debounce_timer.start(max(20, int(self.DEBOUNCE_MS - elapsed_ms)))
             return
+        self._pending_value = None
+        if self._debounce_timer.isActive():
+            self._debounce_timer.stop()
         self._last_update_time = now
 
         # Валидация и преобразование
@@ -315,46 +328,41 @@ class NixieDisplay(QWidget):
 
     def _format_value(self, value: int) -> str:
         """
-        Форматирует число для отображения в Nixie-лампах.
-
-        Стратегия:
-        - value <= 999_999: обычное форматирование с пробелами (1 234 567)
-        - value > 999_999: компактный формат с суффиксом (1.2M, 345K)
-
-        Args:
-            value: Число для форматирования
-
-        Returns:
-            Строка длиной <= num_tubes символов
+        Форматирует число для отображения в Nixie-лампах длиной ровно <= num_tubes.
+        Исключает обрезку правых разрядов на 5-ламповых дисплеях (12345 -> "12345",
+        123456 -> "123K").
         """
-        # Обычное форматирование (до 999 999)
-        if value <= self.MAX_DISPLAY_VALUE:
-            s = f"{value:,}".replace(",", " ")
-            # Дополняем пробелами слева до количества ламп
-            return s.rjust(self._num_tubes)
+        spaced = f"{value:,}".replace(",", " ")
+        if len(spaced) <= self._num_tubes:
+            return spaced.rjust(self._num_tubes)
 
-        # Компактный формат для больших чисел
-        if value >= 1_000_000:
-            # Миллионы: "1.2M", "34M", "999M"
-            millions = value / 1_000_000
-            if millions >= 100:
-                s = f"{int(millions)}M"
-            elif millions >= 10:
-                s = f"{millions:.0f}M"
-            else:
-                s = f"{millions:.1f}M"
-        else:
-            # Тысячи: "123K", "1.2K"
-            thousands = value / 1_000
-            if thousands >= 100:
-                s = f"{int(thousands)}K"
-            elif thousands >= 10:
-                s = f"{thousands:.0f}K"
-            else:
-                s = f"{thousands:.1f}K"
+        plain = str(value)
+        if len(plain) <= self._num_tubes:
+            return plain.rjust(self._num_tubes)
 
-        # Дополняем пробелами слева
-        return s.rjust(self._num_tubes)
+        for threshold, suffix in ((1_000_000_000, "G"), (1_000_000, "M"), (1_000, "K")):
+            if value >= threshold:
+                scaled = value / threshold
+                s = f"{scaled:.0f}{suffix}" if scaled >= 10 else f"{scaled:.1f}{suffix}"
+                if len(s) > self._num_tubes:
+                    s = f"{int(scaled)}{suffix}"
+                if len(s) <= self._num_tubes:
+                    return s.rjust(self._num_tubes)
+                break
+
+        scaled = value / 1_000
+        s = f"{int(scaled)}K"
+        return s[-self._num_tubes:].rjust(self._num_tubes)
+
+    def set_animations_enabled(self, enabled: bool) -> None:
+        self._animations_enabled = bool(enabled)
+        if not self._animations_enabled:
+            self._flicker_timer.stop()
+            for tube in getattr(self, "_tubes", []):
+                tube.set_glow(1.0)
+            self.update()
+        elif self.isVisible() and not self._flicker_timer.isActive():
+            self._flicker_timer.start(self.FLICKER_INTERVAL_MS)
 
     def flash(self):
         """Принудительная вспышка всех ламп (для привлечения внимания)."""
@@ -364,7 +372,8 @@ class NixieDisplay(QWidget):
     def showEvent(self, event):
         """Запускает мерцание когда виджет становится видимым."""
         super().showEvent(event)
-        self._flicker_timer.start(self.FLICKER_INTERVAL_MS)
+        if self._animations_enabled and not self._flicker_timer.isActive():
+            self._flicker_timer.start(self.FLICKER_INTERVAL_MS)
 
     def hideEvent(self, event):
         """Останавливает мерцание когда виджет скрыт (экономия CPU)."""

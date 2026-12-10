@@ -7,9 +7,9 @@
 Зависимости: PyQt6, theme, bar_gauge
 """
 
-from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPoint
-from PyQt6.QtGui import QPainter, QPen, QBrush, QColor, QLinearGradient, QPainterPath, QAction, QGuiApplication, QFont
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QMenu, QApplication
+from PyQt6.QtCore import Qt, pyqtSignal, QRectF
+from PyQt6.QtGui import QPainter, QPen, QBrush, QColor, QLinearGradient, QPainterPath, QAction
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QMenu
 
 from src.presentation.gui.theme import C
 from .bar_gauge import BarGauge
@@ -25,7 +25,7 @@ class SystemCard(QWidget):
     def __init__(self, title: str, indicator: QColor = None, parent=None):
         super().__init__(parent)
         self._title = title.strip('⚙ ').strip()
-        self._ind_color = indicator or C.BRASS
+        self._ind_color = indicator or C.BR_BASE
         self._collapsed = True  # по умолчанию свёрнуто
         self._summary_text = "—"  # краткая информация для свёрнутого состояния
 

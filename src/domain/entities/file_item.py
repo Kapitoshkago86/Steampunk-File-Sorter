@@ -66,41 +66,44 @@ class FileItem:
         Raises:
             FileNotFoundError: Если файл не существует или не является файлом
         """
-        # Проверяем существование файла
-        if not file_path.exists():
+        # Получаем метаданные за один системный вызов stat() (с fallback при PermissionError)
+        stat_info = None
+        stat_error: Optional[str] = None
+        try:
+            stat_info = file_path.stat()
+        except FileNotFoundError:
             raise FileNotFoundError(f"Файл не существует: {file_path}")
+        except PermissionError as e:
+            logger.debug(f"Нет прав на stat() для {file_path}: {e}")
+            stat_error = f"PermissionError: {e}"
+        except OSError as e:
+            raise FileNotFoundError(f"Нет доступа к файлу: {file_path} ({e})")
 
-        if not file_path.is_file():
+        import stat as stat_mod
+        if stat_info is not None and not stat_mod.S_ISREG(stat_info.st_mode):
             raise FileNotFoundError(f"Не является файлом: {file_path}")
 
         try:
-            # Разрешаем путь (без strict для совместимости с символическими ссылками)
             original_path = file_path.resolve(strict=False)
             name = file_path.name
-
-            # Получаем размер файла
-            try:
-                size = file_path.stat().st_size
-            except (PermissionError, OSError) as e:
-                logger.debug(f"Не удалось получить размер {file_path}: {e}")
-                size = 0
-
-            # Получаем расширение (без точки, нижний регистр)
+            size = stat_info.st_size if stat_info is not None else 0
             extension = file_path.suffix.lower().lstrip('.')
 
-            # Получаем временные метки
-            try:
-                stat_info = file_path.stat()
-                modified_time = datetime.fromtimestamp(stat_info.st_mtime)
-                created_time = datetime.fromtimestamp(stat_info.st_ctime)
-                accessed_time = datetime.fromtimestamp(stat_info.st_atime)
-            except (PermissionError, OSError, ValueError, OverflowError) as e:
-                logger.debug(f"Не удалось получить метаданные времени {file_path}: {e}")
+            if stat_info is not None:
+                try:
+                    modified_time = datetime.fromtimestamp(stat_info.st_mtime)
+                    birth_ts = getattr(stat_info, 'st_birthtime', stat_info.st_ctime)
+                    created_time = datetime.fromtimestamp(birth_ts)
+                    accessed_time = datetime.fromtimestamp(stat_info.st_atime)
+                except (ValueError, OverflowError, OSError) as e:
+                    logger.debug(f"Не удалось получить метаданные времени {file_path}: {e}")
+                    now = datetime.now()
+                    modified_time = created_time = accessed_time = now
+                is_hidden = name.startswith('.') or bool(getattr(stat_info, 'st_file_attributes', 0) & 2)
+            else:
                 now = datetime.now()
                 modified_time = created_time = accessed_time = now
-
-            # Проверяем скрытый атрибут
-            is_hidden = cls._is_file_hidden(file_path)
+                is_hidden = name.startswith('.')
 
             # Вычисляем относительный путь
             relative_path = None
@@ -122,7 +125,7 @@ class FileItem:
                 accessed_time=accessed_time,
                 is_hidden=is_hidden,
                 relative_path=relative_path,
-                error=None,
+                error=stat_error,
                 category="Прочее",
                 subcategory="Прочее",
                 date_taken=None
@@ -189,9 +192,10 @@ class FileItem:
             # Временные метки из готового stat_info
             try:
                 modified_time = datetime.fromtimestamp(stat_info.st_mtime)
-                created_time = datetime.fromtimestamp(stat_info.st_ctime)
+                birth_ts = getattr(stat_info, 'st_birthtime', stat_info.st_ctime)
+                created_time = datetime.fromtimestamp(birth_ts)
                 accessed_time = datetime.fromtimestamp(stat_info.st_atime)
-            except (ValueError, OverflowError):
+            except (ValueError, OverflowError, OSError):
                 now = datetime.now()
                 modified_time = created_time = accessed_time = now
 
@@ -241,48 +245,14 @@ class FileItem:
             )
 
     @staticmethod
-    def _is_file_hidden(path: Path) -> bool:
-        """
-        Проверяет, является ли файл скрытым.
-
-        Args:
-            path: Путь к файлу
-
-        Returns:
-            bool: True если файл скрытый
-        """
-        try:
-            if os.name == 'nt':
-                # Windows: проверяем FILE_ATTRIBUTE_HIDDEN (0x2)
-                attrs = os.stat(path).st_file_attributes
-                return bool(attrs & 0x2)
-            else:
-                # Unix-like: файлы начинающиеся с '.' считаются скрытыми
-                return path.name.startswith('.')
-        except (AttributeError, OSError, PermissionError):
-            # При ошибке считаем файл не скрытым (консервативный подход)
-            return path.name.startswith('.')
-
-    @staticmethod
     def _is_file_hidden_with_stat(path: Path, stat_info: os.stat_result) -> bool:
-        """
-        Проверяет, является ли файл скрытым, используя готовый stat_info.
-        Экономит системный вызов — stat() уже получен.
-
-        Args:
-            path: Путь к файлу
-            stat_info: Результат stat() (уже получен)
-
-        Returns:
-            bool: True если файл скрытый
-        """
+        """Проверяет, является ли файл скрытым, используя готовый stat_info."""
         try:
-            if os.name == 'nt':
-                # Windows: проверяем FILE_ATTRIBUTE_HIDDEN (0x2) из готового stat_info
-                if hasattr(stat_info, 'st_file_attributes'):
-                    return bool(stat_info.st_file_attributes & 0x2)
-            # Unix-like: файлы начинающиеся с '.' считаются скрытыми
-            return path.name.startswith('.')
+            if path.name.startswith('.'):
+                return True
+            if os.name == 'nt' and hasattr(stat_info, 'st_file_attributes'):
+                return bool(stat_info.st_file_attributes & 0x2)
+            return False
         except (AttributeError, OSError, PermissionError):
             return path.name.startswith('.')
 

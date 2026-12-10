@@ -6,25 +6,32 @@
 ИСПРАВЛЕНИЯ: правильные size policies для масштабирования.
 Зависимости: PyQt6, pathlib, виджеты (steam_button, edison_lamp), theme, path_utils
 """
-from PyQt6.QtCore import Qt, pyqtSignal, QPointF, QDir, QUrl
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QLabel, QFrame, QSizePolicy, QCompleter, QApplication
-from PyQt6.QtGui import QPainter, QBrush, QColor, QDragEnterEvent, QDropEvent, QFont, QFileSystemModel, QPalette
+from PyQt6.QtCore import Qt, pyqtSignal, QDir
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLineEdit, QSizePolicy, QCompleter, QMenu
+from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QFileSystemModel, QPainter
 from pathlib import Path
-import sys
 from src.presentation.gui.widgets.steam_button import SteamButton
 from src.presentation.gui.widgets.edison_lamp import EdisonLamp
+from src.presentation.gui.widgets.steampunk_chrome import (
+    BrassPanelFrame,
+    ChassisBackgroundCache,
+    CopperPipeDivider,
+    RivetedSectionHeader,
+)
 from src.presentation.gui.theme import C
-from src.shared.utils.path_utils import is_subpath, are_paths_nested
 
 class LeftPanel(QWidget):
     # Сигналы для кнопок
     source_browse = pyqtSignal()
+    source_dropped = pyqtSignal(str)
     source_clear = pyqtSignal()
     dest_browse = pyqtSignal()
     dest_clear = pyqtSignal()
+    open_dest_clicked = pyqtSignal()
     scan_clicked = pyqtSignal()
     dedup_clicked = pyqtSignal()
     sort_clicked = pyqtSignal()
+    undo_clicked = pyqtSignal()
     cancel_clicked = pyqtSignal()
     pause_clicked = pyqtSignal()
     preview_clicked = pyqtSignal()
@@ -38,105 +45,112 @@ class LeftPanel(QWidget):
         self.setMinimumWidth(270)
         self.setMaximumWidth(400)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        self._bg_cache = ChassisBackgroundCache()
         self._src_path = ""
         self._dest_path = ""
         self._dest_path_valid = False
         self._setup_ui()
-        self._connect_buttons()
         self._setup_tooltips()
         self._setup_autocomplete()
         self._setup_drag_drop()
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(6)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(2)
 
-        # ---- ХРАНИЛИЩЕ — ИСТОЧНИК ----
-        layout.addWidget(self._section_head("⊛  ХРАНИЛИЩЕ — ИСТОЧНИК"))
+        # ---- СКЛАД ОТПРАВЛЕНИЯ ----
+        layout.addWidget(self._section_head("⊛  СКЛАД ОТПРАВЛЕНИЯ"))
         self.src_edit = QLineEdit()
-        self.src_edit.setReadOnly(True)
-        self.src_edit.setPlaceholderText("Не выбрано...")
-        self.src_edit.setStyleSheet(
-            "QLineEdit{background:#0d0804;border:1.5px solid #5a3808;border-radius:4px;color:#d8c060;font-family:'Courier New';font-size:11px;padding:5px 8px;} "
-            "QLineEdit:focus{border-color:#c89020;}"
-        )
+        self.src_edit.setFixedHeight(25)
+        self.src_edit.setReadOnly(False)
+        self.src_edit.setPlaceholderText("Укажите склад или том (напр. D:\\)...")
+        self.src_edit.returnPressed.connect(self._commit_src_edit)
+        self.src_edit.editingFinished.connect(self._commit_src_edit)
         layout.addWidget(self.src_edit)
         row1 = QHBoxLayout()
-        row1.setSpacing(5)
-        self.btn_src = SteamButton("ОБЗОР", SteamButton.BRASS, "⊞", 32)
+        row1.setSpacing(4)
+        self.btn_src = SteamButton("КАРТОТЕКА", SteamButton.BRASS, "⊞", 27)
         self.btn_src.clicked.connect(self.source_browse.emit)
         row1.addWidget(self.btn_src)
-        self.btn_src_clear = SteamButton("✕", SteamButton.DARK, "", 32)
-        self.btn_src_clear.setFixedWidth(38)
+        self.btn_src_drive = SteamButton("ТОМ", SteamButton.DARK, "💿", 27)
+        self.btn_src_drive.setFixedWidth(72)
+        self.btn_src_drive.clicked.connect(self._show_drive_menu)
+        row1.addWidget(self.btn_src_drive)
+        self.btn_src_clear = SteamButton("✕", SteamButton.DARK, "", 27)
+        self.btn_src_clear.setFixedWidth(36)
         self.btn_src_clear.clicked.connect(self.source_clear.emit)
         row1.addWidget(self.btn_src_clear)
         layout.addLayout(row1)
         layout.addWidget(self._divider())
 
-        # ---- ХРАНИЛИЩЕ — НАЗНАЧЕНИЕ ----
-        layout.addWidget(self._section_head("⊛  ХРАНИЛИЩЕ — НАЗНАЧЕНИЕ"))
+        # ---- АРХИВ НАЗНАЧЕНИЯ ----
+        layout.addWidget(self._section_head("⊛  АРХИВ НАЗНАЧЕНИЯ"))
         self.dest_edit = QLineEdit()
+        self.dest_edit.setFixedHeight(25)
         self.dest_edit.setReadOnly(False)
-        self.dest_edit.setPlaceholderText("Введите путь или выберите через обзор...")
-        self.dest_edit.setStyleSheet(
-            "QLineEdit{background:#0d0804;border:1.5px solid #5a3808;border-radius:4px;color:#d8c060;font-family:'Courier New';font-size:11px;padding:5px 8px;} "
-            "QLineEdit:focus{border-color:#c89020;}"
-        )
+        self.dest_edit.setPlaceholderText("Укажите отсек приёмки или выберите...")
         self.dest_edit.textChanged.connect(self._on_dest_text_changed)
         layout.addWidget(self.dest_edit)
         row2 = QHBoxLayout()
-        row2.setSpacing(5)
-        self.btn_dest = SteamButton("ОБЗОР", SteamButton.DARK, "↗", 32)
+        row2.setSpacing(4)
+        self.btn_dest = SteamButton("ОТСЕК", SteamButton.DARK, "↗", 27)
         self.btn_dest.clicked.connect(self.dest_browse.emit)
         row2.addWidget(self.btn_dest)
-        self.btn_dest_clear = SteamButton("✕", SteamButton.DARK, "", 32)
-        self.btn_dest_clear.setFixedWidth(38)
+        self.btn_dest_open = SteamButton("📂", SteamButton.DARK, "", 27)
+        self.btn_dest_open.setFixedWidth(36)
+        self.btn_dest_open.clicked.connect(self.open_dest_clicked.emit)
+        row2.addWidget(self.btn_dest_open)
+        self.btn_dest_clear = SteamButton("✕", SteamButton.DARK, "", 27)
+        self.btn_dest_clear.setFixedWidth(36)
         self.btn_dest_clear.clicked.connect(self.dest_clear.emit)
         row2.addWidget(self.btn_dest_clear)
         layout.addLayout(row2)
         layout.addWidget(self._divider())
 
-        # ---- МОДУЛИ МАШИНЫ ----
-        layout.addWidget(self._section_head("⊛  МОДУЛИ МАШИНЫ"))
-        lamps_w = QWidget()
+        # ---- ЛАМПЫ ЭДИСОНА (латунный корпус-гнездо для 4 колб) ----
+        layout.addWidget(self._section_head("⊛  ЛАМПЫ ЭДИСОНА"))
+        lamps_w = BrassPanelFrame()
         lamps_lo = QHBoxLayout(lamps_w)
-        lamps_lo.setContentsMargins(4, 4, 4, 4)
-        lamps_lo.setSpacing(6)
-        self.lamp_scan = EdisonLamp("СКАН", 44)
-        self.lamp_dedup = EdisonLamp("ДЕДУП", 44)
-        self.lamp_sort = EdisonLamp("СОРТ", 44)
-        self.lamp_sys = EdisonLamp("СИСТ", 44)
+        lamps_lo.setContentsMargins(6, 3, 6, 3)
+        lamps_lo.setSpacing(4)
+        self.lamp_scan = EdisonLamp("ОПИСЬ", 46)
+        self.lamp_dedup = EdisonLamp("ОТСЕВ", 46)
+        self.lamp_sort = EdisonLamp("УКЛАД", 46)
+        self.lamp_sys = EdisonLamp("КОТЁЛ", 46)
         self.lamp_sys.set_state(EdisonLamp.ACTIVE)
+        self.lamp_sys.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.lamp_sys.clicked.connect(self.system_info_clicked.emit)
         lamps_lo.addWidget(self.lamp_scan)
         lamps_lo.addWidget(self.lamp_dedup)
         lamps_lo.addWidget(self.lamp_sort)
         lamps_lo.addWidget(self.lamp_sys)
         layout.addWidget(lamps_w)
 
-        # ---- СИСТЕМНЫЕ МОДУЛИ ----
-        layout.addWidget(self._section_head("⊛  СИСТЕМНЫЕ МОДУЛИ"))
-        self.system_info_btn = SteamButton("СИСТЕМНАЯ ИНФОРМАЦИЯ", SteamButton.BRASS, "⚙", min_h=40)
+        # ---- ПРИБОРНАЯ ПАЛУБА ----
+        layout.addWidget(self._section_head("⊛  ПРИБОРНАЯ ПАЛУБА"))
+        self.system_info_btn = SteamButton("ПАСПОРТ МАШИНЫ", SteamButton.BRASS, "⚙", min_h=28)
         self.system_info_btn.clicked.connect(self.system_info_clicked.emit)
         layout.addWidget(self.system_info_btn)
-        self.expert_mode_btn = SteamButton("ЭКСПЕРТНЫЙ РЕЖИМ", SteamButton.ORANGE, "🔧", min_h=40)
+        self.expert_mode_btn = SteamButton("МАСТЕРСКАЯ МЕХАНИКА", SteamButton.ORANGE, "🔧", min_h=28)
         self.expert_mode_btn.clicked.connect(self.expert_mode_clicked.emit)
         layout.addWidget(self.expert_mode_btn)
-        self.log_btn = SteamButton("БОРТОВОЙ САМОПИСЕЦ", SteamButton.TEAL, "📜", min_h=40)
+        self.log_btn = SteamButton("БОРТОВОЙ САМОПИСЕЦ", SteamButton.TEAL, "📜", min_h=28)
         self.log_btn.clicked.connect(self.log_clicked.emit)
         layout.addWidget(self.log_btn)
         layout.addWidget(self._divider())
 
-        # ---- УПРАВЛЕНИЕ МАШИНОЙ ----
-        layout.addWidget(self._section_head("⊛  УПРАВЛЕНИЕ МАШИНОЙ"))
-        self.btn_scan = SteamButton("СКАНИРОВАТЬ", SteamButton.GREEN, "🔍", 40)
-        self.btn_dedup = SteamButton("ДЕДУПЛИКАЦИЯ", SteamButton.ORANGE, "🔎", 38)
-        self.btn_sort = SteamButton("ЗАПУСТИТЬ СОРТИРОВКУ", SteamButton.BRASS, "⚙", 44)
-        self.btn_pause = SteamButton("⏸ ПАУЗА", SteamButton.TEAL, "⏸", 34)
-        self.btn_cancel = SteamButton("ОСТАНОВИТЬ", SteamButton.RED, "✕", 34)
-        self.btn_preview = SteamButton("ПРЕДПРОСМОТР", SteamButton.TEAL, "👁", 34)
+        # ---- ПУЛЬТ МАШИНИСТА ----
+        layout.addWidget(self._section_head("⊛  ПУЛЬТ МАШИНИСТА"))
+        self.btn_scan = SteamButton("СНЯТЬ ОПИСЬ", SteamButton.GREEN, "🔍", 29)
+        self.btn_dedup = SteamButton("ОТСЕЯТЬ ДВОЙНИКИ", SteamButton.ORANGE, "🔎", 27)
+        self.btn_sort = SteamButton("ДАТЬ ПАР · СОРТИРОВКА", SteamButton.BRASS, "⚙", 31)
+        self.btn_pause = SteamButton("МАЛЫЙ ХОД", SteamButton.TEAL, "⏸", 26)
+        self.btn_cancel = SteamButton("СТОП-КРАН", SteamButton.RED, "✕", 26)
+        self.btn_undo = SteamButton("РЕВЕРС · ОТКАТ", SteamButton.DARK, "↩", 26)
+        self.btn_preview = SteamButton("ОКУЛЯР · ОСМОТР", SteamButton.TEAL, "👁", 26)
         self.btn_preview.clicked.connect(self.preview_clicked.emit)
-        layout.addWidget(self.btn_preview)
+        self.btn_undo.clicked.connect(self.undo_clicked.emit)
         self.btn_dedup.setEnabled(False)
         self.btn_sort.setEnabled(False)
         self.btn_pause.setEnabled(False)
@@ -151,87 +165,174 @@ class LeftPanel(QWidget):
         layout.addWidget(self.btn_sort)
         layout.addWidget(self.btn_pause)
         layout.addWidget(self.btn_cancel)
+        layout.addWidget(self.btn_undo)
+        layout.addWidget(self.btn_preview)
         layout.addStretch()
 
-    def _connect_buttons(self):
-        pass
+    def paintEvent(self, _):
+        p = QPainter(self)
+        self._bg_cache.draw(self, p, right_pipe=True)
+        p.end()
 
-    def _section_head(self, text: str) -> QLabel:
-        lbl = QLabel(text)
-        lbl.setStyleSheet("font-family:Georgia; font-size:9px; font-weight:bold; color:#e8c848; letter-spacing:2px; background:transparent; margin-top:2px;")
-        return lbl
+    def _section_head(self, text: str) -> QWidget:
+        clean = text.replace("⊛", "").strip()
+        return RivetedSectionHeader(clean, "⊛", C.TXT_GOLD)
 
-    def _divider(self) -> QFrame:
-        f = QFrame()
-        f.setFrameShape(QFrame.Shape.HLine)
-        f.setFixedHeight(1)
-        f.setStyleSheet("background:#2a1808; border:none; margin:2px 0;")
-        return f
+    def _divider(self) -> QWidget:
+        return CopperPipeDivider()
 
     def _setup_tooltips(self):
-        self.btn_src.setToolTip("Выбрать исходную папку (Ctrl+O)\nПеретащите папку из проводника")
-        self.btn_src_clear.setToolTip("Очистить путь источника")
-        self.btn_dest.setToolTip("Выбрать папку назначения\nИли введите путь вручную")
-        self.btn_dest_clear.setToolTip("Очистить путь назначения")
-        self.btn_scan.setToolTip("Начать сканирование выбранной папки\nАнализ структуры и категорий")
-        self.btn_dedup.setToolTip("Запустить поиск и удаление дубликатов\nТребует предварительного сканирования")
-        self.btn_sort.setToolTip("Запустить сортировку файлов (Ctrl+S)\nПеремещение по категориям и датам")
-        self.btn_cancel.setToolTip("Остановить текущую операцию (Ctrl+C)\nНемедленная отмена")
-        self.btn_preview.setToolTip("Предпросмотр выбранного файла\nИзображения, видео, текст")
-        self.lamp_scan.setToolTip("Состояние сканирования\n○ Выкл ● Ожидание ◉ Активно ★ Завершено ✖ Ошибка")
-        self.lamp_dedup.setToolTip("Состояние дедупликации\n○ Выкл ● Ожидание ◉ Активно ★ Завершено ✖ Ошибка")
-        self.lamp_sort.setToolTip("Состояние сортировки\n○ Выкл ● Ожидание ◉ Активно ★ Завершено ✖ Ошибка")
-        self.lamp_sys.setToolTip("Состояние системы\n○ Выкл ● Ожидание ◉ Активно ✖ Ошибка оборудования")
-        self.src_edit.setToolTip("Путь к исходной папке\nТолько для чтения, выбирается через ОБЗОР")
-        self.dest_edit.setToolTip("Путь к папке назначения\nМожно ввести вручную или выбрать через ОБЗОР")
-        self.system_info_btn.setToolTip("Открыть подробную информацию о системе")
-        self.expert_mode_btn.setToolTip("Настройки экспертного режима")
-        self.log_btn.setToolTip("Открыть журнал событий")
+        self.btn_src.setToolTip("Выбрать склад отправления (Ctrl+O)\nПеретащите папку или том из проводника")
+        self.btn_src_drive.setToolTip("Выбрать целый том/накопитель (C:\\, D:\\, E:\\...) для полной описи")
+        self.btn_src_clear.setToolTip("Очистить склад отправления")
+        self.btn_dest.setToolTip("Выбрать архив назначения (отсек приёмки)\nИли введите путь вручную")
+        self.btn_dest_open.setToolTip("Открыть архив назначения в проводнике")
+        self.btn_dest_clear.setToolTip("Очистить архив назначения")
+        self.btn_scan.setToolTip("Снять опись перфокарт в источнике (сканирование)\nБезопасный анализ структуры и категорий")
+        self.btn_dedup.setToolTip("Отсеять двойники (дубликаты по содержимому)\nТребует предварительной описи")
+        self.btn_sort.setToolTip("Дать пар и запустить сортировку (Ctrl+S)\nРаскладка по отсекам-категориям и датам")
+        self.btn_pause.setToolTip("Перевести машину на малый ход (пауза) или возобновить")
+        self.btn_cancel.setToolTip("Сорвать стоп-кран — остановить операцию (Escape / Ctrl+Shift+C)")
+        self.btn_undo.setToolTip("Включить реверс — откатить последнюю сортировку (Ctrl+Z)")
+        self.btn_preview.setToolTip("Окуляр осмотра выбранного файла\nФото, видео, текст, архивы")
+        self.lamp_scan.setToolTip("Лампа «ОПИСЬ» (сканирование)\n○ Выкл ● Стоянка ◉ В работе ★ Готово ✖ Сбой")
+        self.lamp_dedup.setToolTip("Лампа «ОТСЕВ» (дедупликация)\n○ Выкл ● Стоянка ◉ В работе ★ Готово ✖ Сбой")
+        self.lamp_sort.setToolTip("Лампа «УКЛАД» (сортировка)\n○ Выкл ● Стоянка ◉ В работе ★ Готово ✖ Сбой")
+        self.lamp_sys.setToolTip("Лампа «КОТЁЛ» (система)\n○ Выкл ● Стоянка ◉ Активен ✖ Сбой оборудования")
+        self.src_edit.setToolTip("Путь к складу отправления или целому тому (напр. D:\\)")
+        self.dest_edit.setToolTip("Путь к архиву назначения (можно ввести вручную или через ОТСЕК)")
+        self.system_info_btn.setToolTip("Открыть Паспорт машины (диагностика железа)")
+        self.expert_mode_btn.setToolTip("Открыть Мастерскую механика (Ctrl+E)")
+        self.log_btn.setToolTip("Открыть Бортовой самописец (Ctrl+L)")
 
     def _setup_autocomplete(self):
-        self.fs_model = QFileSystemModel()
+        self.fs_model = QFileSystemModel(self)
         self.fs_model.setRootPath("")
         self.fs_model.setFilter(QDir.Filter.Dirs | QDir.Filter.NoDotAndDotDot)
-        self.completer = QCompleter()
+        self.completer = QCompleter(self)
         self.completer.setModel(self.fs_model)
         self.completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.dest_edit.setCompleter(self.completer)
+        self.src_edit.setCompleter(self.completer)
+
+    @staticmethod
+    def _normalize_drive_input(text: str) -> str:
+        """Нормализует ввод вида 'D:' в 'D:\\' на Windows."""
+        cleaned = text.strip().strip('"')
+        if len(cleaned) == 2 and cleaned[0].isalpha() and cleaned[1] == ':':
+            return cleaned + "\\"
+        return cleaned
+
+    def _commit_src_edit(self) -> None:
+        raw = self._normalize_drive_input(self.src_edit.text())
+        if not raw or raw == self._src_path:
+            return
+        p = Path(raw)
+        if p.is_file():
+            p = p.parent
+        if p.is_dir():
+            norm = str(p)
+            self.src_edit.setText(norm)
+            self.source_dropped.emit(norm)
+
+    def _show_drive_menu(self) -> None:
+        """Открывает меню быстрого выбора любого подключённого диска целиком."""
+        import psutil
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background:#1a0c04; color:#e0c870; border:1px solid #a07020; }"
+            "QMenu::item { padding:6px 14px; }"
+            "QMenu::item:selected { background:#5a3210; color:#fff0a0; }"
+        )
+        added = 0
+        try:
+            for part in psutil.disk_partitions(all=False):
+                mount = part.mountpoint
+                if not mount:
+                    continue
+                label = mount
+                try:
+                    usage = psutil.disk_usage(mount)
+                    total_gb = usage.total / (1024 ** 3)
+                    free_gb = usage.free / (1024 ** 3)
+                    label = f"💿 {mount}  ({free_gb:.1f} / {total_gb:.1f} ГБ свободно)"
+                except OSError:
+                    label = f"💿 {mount}"
+                act = menu.addAction(label)
+                act.triggered.connect(lambda _chk=False, m=mount: self.source_dropped.emit(m))
+                added += 1
+        except Exception:
+            pass
+        if added == 0:
+            for root_info in QDir.drives():
+                mount = root_info.absoluteFilePath()
+                act = menu.addAction(f"💿 {mount}")
+                act.triggered.connect(lambda _chk=False, m=mount: self.source_dropped.emit(m))
+        menu.exec(self.btn_src_drive.mapToGlobal(self.btn_src_drive.rect().bottomLeft()))
 
     def _setup_drag_drop(self):
         self.src_edit.setAcceptDrops(True)
-        self.src_edit.dragEnterEvent = self._drag_enter_event
+        self.src_edit.dragEnterEvent = lambda e: self._drag_enter_event(e, self.src_edit)
+        self.src_edit.dragLeaveEvent = lambda e: self._drag_leave_event(e, self.src_edit)
         self.src_edit.dropEvent = self._drop_event_source
         self.dest_edit.setAcceptDrops(True)
-        self.dest_edit.dragEnterEvent = self._drag_enter_event
+        self.dest_edit.dragEnterEvent = lambda e: self._drag_enter_event(e, self.dest_edit)
+        self.dest_edit.dragLeaveEvent = lambda e: self._drag_leave_event(e, self.dest_edit)
         self.dest_edit.dropEvent = self._drop_event_dest
 
-    def _drag_enter_event(self, event: QDragEnterEvent):
-        if event.mimeData().hasUrls():
-            for url in event.mimeData().urls():
+    @staticmethod
+    def _set_line_edit_prop(widget: QLineEdit, prop: str, value: bool) -> None:
+        if widget.property(prop) == value:
+            return
+        widget.setProperty(prop, value)
+        style = widget.style()
+        if style is not None:
+            style.unpolish(widget)
+            style.polish(widget)
+        widget.update()
+
+    def _set_drop_highlight(self, widget: QLineEdit, active: bool):
+        self._set_line_edit_prop(widget, "dropHighlight", active)
+
+    def _drag_enter_event(self, event: QDragEnterEvent, target: QLineEdit = None):
+        mime = event.mimeData()
+        if mime and mime.hasUrls():
+            for url in mime.urls():
                 if url.isLocalFile():
                     path = Path(url.toLocalFile())
                     if path.is_dir():
+                        if target is not None:
+                            self._set_drop_highlight(target, True)
                         event.acceptProposedAction()
                         return
         event.ignore()
 
+    def _drag_leave_event(self, event: QDragLeaveEvent, target: QLineEdit):
+        self._set_drop_highlight(target, False)
+        event.accept()
+
     def _drop_event_source(self, event: QDropEvent):
-        if event.mimeData().hasUrls():
+        import os
+        self._set_drop_highlight(self.src_edit, False)
+        if event.mimeData() and event.mimeData().hasUrls():
             for url in event.mimeData().urls():
                 if url.isLocalFile():
                     path = Path(url.toLocalFile())
                     if path.is_dir():
-                        self.src_edit.setText(str(path))
-                        self._src_path = str(path)
-                        self.source_browse.emit()
+                        if os.access(str(path), os.R_OK):
+                            self.src_edit.setText(str(path))
+                            self._src_path = str(path)
+                        self.source_dropped.emit(str(path))
                         event.acceptProposedAction()
                         return
         event.ignore()
 
     def _drop_event_dest(self, event: QDropEvent):
-        if event.mimeData().hasUrls():
-            for url in event.mimeData().urls():
+        self._set_drop_highlight(self.dest_edit, False)
+        mime = event.mimeData()
+        if mime and mime.hasUrls():
+            for url in mime.urls():
                 if url.isLocalFile():
                     path = Path(url.toLocalFile())
                     if path.is_dir():
@@ -246,41 +347,37 @@ class LeftPanel(QWidget):
 
     def _validate_dest_path(self):
         import os
-        text = self.dest_edit.text().strip()
+        text = self._normalize_drive_input(self.dest_edit.text())
         if not text:
+            self._dest_path = ""
             self._dest_path_valid = False
-            self.dest_edit.setStyleSheet(self.dest_edit.styleSheet().replace("color:#ff6060;", "color:#d8c060;"))
+            self._set_line_edit_prop(self.dest_edit, "error", False)
             return
         try:
             path = Path(text)
             parent = path.parent
-            if not parent.exists():
+            if not path.is_absolute() or (path.exists() and not path.is_dir()) or not parent.exists():
+                self._dest_path = ""
                 self._dest_path_valid = False
-                self.dest_edit.setStyleSheet(
-                    self.dest_edit.styleSheet().replace("color:#d8c060;", "color:#ff6060;")
-                )
+                self._set_line_edit_prop(self.dest_edit, "error", True)
                 return
-            # Проверка прав записи через os.access (вместо создания файла)
-            if parent.exists() and not os.access(str(parent), os.W_OK):
+            if not os.access(str(parent), os.W_OK):
+                self._dest_path = ""
                 self._dest_path_valid = False
-                self.dest_edit.setStyleSheet(
-                    self.dest_edit.styleSheet().replace("color:#d8c060;", "color:#ff6060;")
-                )
+                self._set_line_edit_prop(self.dest_edit, "error", True)
                 return
+            self._dest_path = text
             self._dest_path_valid = True
-            self.dest_edit.setStyleSheet(
-                self.dest_edit.styleSheet().replace("color:#ff6060;", "color:#d8c060;")
-            )
+            self._set_line_edit_prop(self.dest_edit, "error", False)
         except Exception:
+            self._dest_path = ""
             self._dest_path_valid = False
-            self.dest_edit.setStyleSheet(
-                self.dest_edit.styleSheet().replace("color:#d8c060;", "color:#ff6060;")
-            )
+            self._set_line_edit_prop(self.dest_edit, "error", True)
 
     def set_dest_path_error(self, error: bool):
         if error:
             self._dest_path_valid = False
-            self.dest_edit.setStyleSheet(self.dest_edit.styleSheet().replace("color:#d8c060;", "color:#ff6060;"))
+            self._set_line_edit_prop(self.dest_edit, "error", True)
         else:
             self._validate_dest_path()
 
@@ -304,12 +401,19 @@ class LeftPanel(QWidget):
 
     def set_lamp_state(self, lamp: str, state: int):
         lamp_map = {'scan': self.lamp_scan, 'dedup': self.lamp_dedup, 'sort': self.lamp_sort, 'sys': self.lamp_sys}
+        lamp_names = {'scan': 'Опись (сканирование)', 'dedup': 'Отсев (дедупликация)', 'sort': 'Уклад (сортировка)', 'sys': 'Котёл (система)'}
         if lamp in lamp_map:
             lamp_map[lamp].set_state(state)
-            state_names = {0: "Выключена", 1: "Ожидание", 2: "Активна", 3: "Завершено", 4: "Ошибка"}
-            lamp_map[lamp].setToolTip(f"{lamp.upper()}: {state_names.get(state, 'Неизвестно')}")
+            state_names = {0: "Выключена", 1: "На стоянке", 2: "Под паром", 3: "Готово", 4: "Сбой"}
+            lamp_map[lamp].setToolTip(f"{lamp_names.get(lamp, lamp.upper())}: {state_names.get(state, 'Неизвестно')}")
+
+    def reset_lamps(self):
+        """Сбрасывает операционные лампы (scan/dedup/sort) в состояние OFF."""
+        for lamp in ('scan', 'dedup', 'sort'):
+            self.set_lamp_state(lamp, EdisonLamp.OFF)
 
     def set_overall_progress(self, value: int):
+        """Совместимость с API AnalyticalEngine."""
         pass
 
     def enable_buttons(self, scan: bool, dedup: bool, sort: bool, cancel: bool,
@@ -320,8 +424,24 @@ class LeftPanel(QWidget):
         self.btn_cancel.setEnabled(cancel)
         self.btn_pause.setEnabled(pause)
         if pause_text:
-            self.btn_pause.setText(pause_text)
+            clean = pause_text.lstrip("⏸▶ ").strip()
+            if "▶" in pause_text or "ВОЗОБНОВ" in clean.upper():
+                if hasattr(self.btn_pause, "set_icon"):
+                    self.btn_pause.set_icon("▶")
+            else:
+                if hasattr(self.btn_pause, "set_icon"):
+                    self.btn_pause.set_icon("⏸")
+            self.btn_pause.setText(clean or "МАЛЫЙ ХОД")
+        elif not pause:
+            if hasattr(self.btn_pause, "set_icon"):
+                self.btn_pause.set_icon("⏸")
+            self.btn_pause.setText("МАЛЫЙ ХОД")
+
+    def set_animations_enabled(self, enabled: bool) -> None:
+        for lamp in (self.lamp_scan, self.lamp_dedup, self.lamp_sort, self.lamp_sys):
+            if hasattr(lamp, "set_animations_enabled"):
+                lamp.set_animations_enabled(enabled)
 
     def set_processing_state(self, active: bool):
-        self.enable_buttons(scan=not active, dedup=not active, sort=not active, cancel=active)
+        self.enable_buttons(scan=not active, dedup=not active, sort=not active, cancel=active, pause=active)
         self.btn_preview.setEnabled(not active)

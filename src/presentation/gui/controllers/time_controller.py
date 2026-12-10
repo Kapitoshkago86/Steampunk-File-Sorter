@@ -6,7 +6,6 @@
 """
 from PyQt6.QtCore import QObject, pyqtSignal, QTimer
 from datetime import datetime
-from loguru import logger
 
 class TimeController(QObject):
     """Контроллер времени."""

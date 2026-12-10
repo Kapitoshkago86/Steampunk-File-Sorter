@@ -4,19 +4,26 @@ import signal
 from pathlib import Path
 
 root_dir = Path(__file__).resolve().parent.parent
+resource_dir = Path(getattr(sys, "_MEIPASS", root_dir))
 
 if str(root_dir) not in sys.path:
     sys.path.insert(0, str(root_dir))
 
-# ── Настройка логирования ДО всего остального ──
+# ── Настройка логирования по параметрам из app_settings ──
+from src.infrastructure.config.app_settings import app_settings
 from src.infrastructure.logging import setup_logging
-setup_logging()
+_init_settings = app_settings.get_all()
+setup_logging(
+    level="DEBUG" if _init_settings.get("enable_detailed_logging", True) else "INFO",
+    rotation_mb=max(1, int(_init_settings.get("log_max_size_mb", 10) or 10)),
+    retention_days=max(1, int(_init_settings.get("log_retention_days", 30) or 30)),
+)
 
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QStyleFactory
-from PyQt6.QtGui import QPalette, QColor
+from PyQt6.QtGui import QPalette, QColor, QIcon
 
 from src.bootstrap.container import DIContainer
-from src.infrastructure.config.app_settings import app_settings
 from src.presentation.gui.integrated_window import IntegratedSorterWindow
 from src.infrastructure.services.file_sorting_service import FileSortingService
 from src.infrastructure.hardware.hardware_info_service import HardwareInfoService
@@ -27,11 +34,14 @@ from loguru import logger
 def main():
     logger.info("Запуск FileSorterPro")
 
-    # Обработка KeyboardInterrupt (Ctrl+C в консоли)
-    signal.signal(signal.SIGINT, lambda s, f: sys.exit(0))
-
     app = QApplication(sys.argv)
+    # Мягкая обработка KeyboardInterrupt (Ctrl+C в консоли) через цикл событий Qt
+    signal.signal(signal.SIGINT, lambda _s, _f: QTimer.singleShot(0, app.quit))
     app.setStyle(QStyleFactory.create("Fusion"))
+
+    icon_path = resource_dir / "assets" / "icon.ico"
+    if icon_path.exists():
+        app.setWindowIcon(QIcon(str(icon_path)))
 
     pal = QPalette()
     pal.setColor(QPalette.ColorRole.Window,          QColor("#150c04"))
@@ -45,7 +55,7 @@ def main():
     pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#f5e040"))
     app.setPalette(pal)
 
-    qss_path = root_dir / "src" / "presentation" / "gui" / "styles.qss"
+    qss_path = resource_dir / "src" / "presentation" / "gui" / "styles.qss"
     if qss_path.exists():
         try:
             with open(qss_path, "r", encoding="utf-8") as f:
@@ -56,7 +66,7 @@ def main():
     else:
         logger.warning("Файл styles.qss не найден, используются стили по умолчанию")
 
-    settings = app_settings.get_all()
+    settings = dict(_init_settings)
     container = DIContainer(settings=settings)
 
     # Создаём сервисы для IntegratedSorterWindow
@@ -73,7 +83,25 @@ def main():
 
     window.show()
     logger.info("Окно отображено, запуск цикла событий")
-    exit_code = app.exec()
+    try:
+        exit_code = app.exec()
+    finally:
+        for label, action in (
+            ("time_service", time_service.cleanup),
+            ("hardware_service", hardware_service.cleanup),
+            ("sorting_service", sorting_service.cleanup),
+            ("scan_cache_manager", container.scan_cache_manager.close_all),
+        ):
+            try:
+                action()
+            except Exception as exc:
+                logger.warning(f"Ошибка при очистке {label}: {exc}")
+        dup_rem = getattr(container, "_cache", {}).get("duplicate_remover")
+        if dup_rem is not None and hasattr(dup_rem, "cleanup"):
+            try:
+                dup_rem.cleanup()
+            except Exception as exc:
+                logger.warning(f"Ошибка при очистке duplicate_remover: {exc}")
     logger.info(f"Приложение завершено с кодом {exit_code}")
     sys.exit(exit_code)
 

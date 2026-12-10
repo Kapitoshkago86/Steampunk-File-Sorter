@@ -7,13 +7,14 @@
 Добавлена пакетная вставка сообщений для оптимизации.
 Отображает имена сканируемых файлов в реальном времени.
 """
+import html
 import time
 import re
 from collections import deque
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer
-from PyQt6.QtGui import QAction, QFont
+from datetime import datetime
+from PyQt6.QtCore import Qt, QEvent, pyqtSignal, QTimer
+from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QLabel, QTextEdit, QMenu, QApplication
-from src.presentation.gui.theme import C
 
 # ──────────────────────────────────────────────────────────────
 # Троттлинг обновления дисплея (не чаще 1 раза в 0.5 сек)
@@ -42,29 +43,32 @@ class LogPanel(QWidget):
         lo = QVBoxLayout(self)
         lo.setContentsMargins(0, 0, 0, 0)
         lo.setSpacing(0)
-        hdr = QLabel("  БОРТОВОЙ ЖУРНАЛ МАШИНЫ")
-        hdr.setFixedHeight(28)
-        hdr.setStyleSheet("font-family:Georgia; font-size:14px; font-weight:bold; "
-                         "color:#e8c848; letter-spacing:2px; background:#1a0c04; "
-                         "border-bottom:1px solid #3a2008;")
+        hdr = QLabel("  ◈  БОРТОВОЙ ЖУРНАЛ МАШИНЫ")
+        hdr.setFixedHeight(26)
+        hdr.setStyleSheet("font-family:Georgia; font-size:12px; font-weight:bold; "
+                         "color:#f0d470; letter-spacing:2px; background:#1f1105; "
+                         "border-bottom:1px solid #5c3a10;")
         lo.addWidget(hdr)
         self._text = QTextEdit()
         self._text.setReadOnly(True)
         self._text.setStyleSheet("""
 QTextEdit {
-    background: #0d0804;
-    color: #40e820;
+    background: #120a05;
+    color: #d8c890;
     font-family: 'Courier New';
     font-size: 11px;
     border: none;
-    selection-background-color: #3a2808;
+    padding: 4px;
+    selection-background-color: #5a3810;
+    selection-color: #fff2b0;
 }
-QScrollBar:vertical { background:#0d0804; width:12px; border:none; }
-QScrollBar::handle:vertical { background:#3a2808; border-radius:3px; min-height:25px; }
+QScrollBar:vertical { background:#120a05; width:10px; border:none; }
+QScrollBar::handle:vertical { background:#5c3a10; border-radius:3px; min-height:25px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
 """)
         self._text.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._text.customContextMenuRequested.connect(self._show_context_menu)
+        self._text.viewport().installEventFilter(self)
         lo.addWidget(self._text, 1)
         self._entries: deque[LogEntry] = deque(maxlen=1000)
         self._filter_text = ""
@@ -75,11 +79,19 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
         self._show_scan = True
         self._file_message_count = 0  # Счётчик FILE-сообщений за пакет
 
-        # Троттлинг обновления дисплея
-        self._pending_update = False
+        # Троттлинг обновления дисплея только при перестройке фильтров/переполнении
+        self._needs_rebuild = False
         self._update_timer = QTimer(self)
         self._update_timer.setSingleShot(True)
         self._update_timer.timeout.connect(self._update_display)
+
+    def clear(self) -> None:
+        """Безопасно очищает журнал и сбрасывает отложенную перестройку."""
+        if self._update_timer.isActive():
+            self._update_timer.stop()
+        self._needs_rebuild = False
+        self._entries.clear()
+        self._text.clear()
 
     def log(self, text: str, level="INFO"):
         """Добавляет одно сообщение в журнал (для совместимости)."""
@@ -113,41 +125,54 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
                     self._append_single(ts, timestamp, level, text, colors)
             skipped = file_count - MAX_FILE_MESSAGES_PER_BATCH
             summary_text = f"... ещё {skipped} файлов (ограничение журнала)"
-            entry = LogEntry(ts, "SCAN", summary_text,
-                           f'<span style="color:#6a5030;">[{timestamp}] {summary_text}</span>')
+            entry = LogEntry(
+                ts, "SCAN", summary_text,
+                f'<span style="color:#6a5030;">[{timestamp}] {html.escape(summary_text)}</span>',
+            )
             self._entries.append(entry)
+            self._needs_rebuild = True
         else:
             for level, text in messages:
                 self._append_single(ts, timestamp, level, text, colors)
 
-        # Троттлинг обновления — не чаще 1 раза в 0.5 сек
-        if not self._update_timer.isActive():
+        if self._needs_rebuild and not self._update_timer.isActive():
             self._update_timer.start(int(DISPLAY_UPDATE_INTERVAL * 1000))
-        else:
-            # Таймер уже запущен — сообщение будет показано при следующем обновлении
-            self._pending_update = True
 
     def _append_single(self, ts: float, timestamp: str, level: str, text: str, colors: dict):
         """Добавляет одно сообщение в deque и (если нужно) в отображение."""
         col = colors.get(level, "#40e820")
-        if level == "FILE":
-            line_html = f'<span style="color:{col};">[{timestamp}] {text}</span>'
-        else:
-            line_html = f'<span style="color:{col};">[{timestamp}] {text}</span>'
-        entry = LogEntry(ts, level, text, line_html)
+        safe_text = html.escape(str(text))
+        line_html = f'<span style="color:{col};">[{timestamp}] {safe_text}</span>'
+        if self._entries.maxlen and len(self._entries) >= self._entries.maxlen:
+            self._needs_rebuild = True
+        entry = LogEntry(ts, level, str(text), line_html)
         self._entries.append(entry)
 
         if not self._filter_text and self._is_level_visible(level):
             self._text.append(line_html)
             self._text.verticalScrollBar().setValue(self._text.verticalScrollBar().maximum())
+        else:
+            self._needs_rebuild = True
+
+    def get_structured_entries(self) -> list:
+        """Возвращает список кортежей (datetime, level, text) для EventLogDialog."""
+        return [(datetime.fromtimestamp(e.timestamp), e.level, e.text) for e in self._entries]
 
     def _is_level_visible(self, level: str) -> bool:
-        if level == "ERROR" and self._show_error: return True
-        if level in ("WARN", "WARNING") and self._show_warn: return True
-        if level == "INFO" and self._show_info: return True
-        if level in ("DONE", "SCAN", "DUP") and self._show_done: return True
-        if level == "FILE" and self._show_scan: return True
-        return not any([self._show_error, self._show_warn, self._show_info, self._show_done, self._show_scan])
+        has_level_filter = any([self._show_error, self._show_warn, self._show_info, self._show_done])
+        if not has_level_filter:
+            return True if level != "FILE" else self._show_scan
+        if level == "ERROR":
+            return self._show_error
+        if level in ("WARN", "WARNING"):
+            return self._show_warn
+        if level == "INFO":
+            return self._show_info
+        if level in ("DONE", "SCAN", "DUP"):
+            return self._show_done
+        if level == "FILE":
+            return self._show_scan
+        return True
 
     def log_file_scanned(self, filename: str):
         """
@@ -172,8 +197,8 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
         self._update_display()
 
     def _update_display(self):
-        """Обновляет отображение с учётом фильтров. Вызывается по таймеру."""
-        self._pending_update = False
+        """Обновляет отображение с учётом фильтров."""
+        self._needs_rebuild = False
         self._text.clear()
         visible_html = []
         for entry in self._entries:
@@ -193,17 +218,27 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
             self._text.setHtml('<span style="color:#6a5030;">[Нет сообщений, соответствующих фильтру]</span>')
         self._text.verticalScrollBar().setValue(self._text.verticalScrollBar().maximum())
 
-    def mouseDoubleClickEvent(self, event):
-        cursor = self._text.cursorForPosition(event.pos())
+    def eventFilter(self, obj, event):
+        if obj is self._text.viewport() and event.type() == QEvent.Type.MouseButtonDblClick:
+            self._emit_error_under_cursor(event.pos())
+        return super().eventFilter(obj, event)
+
+    def _emit_error_under_cursor(self, pos):
+        cursor = self._text.cursorForPosition(pos)
         cursor.select(cursor.SelectionType.LineUnderCursor)
         selected_text = cursor.selectedText().strip()
         if selected_text and ("ERROR" in selected_text or "ОШИБКА" in selected_text):
             plain = re.sub(r'<[^>]+>', '', selected_text)
             self.error_double_clicked.emit(plain)
+
+    def mouseDoubleClickEvent(self, event):
+        pos_in_text = self._text.viewport().mapFrom(self, event.pos())
+        if self._text.viewport().rect().contains(pos_in_text):
+            self._emit_error_under_cursor(pos_in_text)
         super().mouseDoubleClickEvent(event)
 
     def _show_context_menu(self, pos):
-        menu = QMenu()
+        menu = QMenu(self)
         copy_action = QAction("Копировать", self)
         copy_action.triggered.connect(self._copy_selected)
         menu.addAction(copy_action)

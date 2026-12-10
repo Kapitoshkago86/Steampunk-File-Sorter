@@ -2,131 +2,117 @@
 """
 Модуль: steampunk_percent_widget.py
 Слой: presentation.gui.widgets
-Назначение: Виджет отображения процента выполнения в стиле стимпанк.
+Назначение: Виджет процента выполнения в стиле стимпанк с паровым водомерным
+           стеклом и цифровым 7-сегментным индикатором.
 Высота: 80px, горизонтальное расположение.
 """
-from PyQt6.QtCore import Qt, QRectF, QPointF
-from PyQt6.QtGui import QPainter, QPen, QBrush, QColor, QLinearGradient, QRadialGradient, QFont
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
+
 from src.presentation.gui.theme import C
+from src.presentation.gui.widgets.steampunk_digital_clock import (
+    draw_digital_window,
+    draw_glass_sheen,
+    draw_pilot_lamp,
+    draw_seven_segment_string,
+    draw_steampunk_instrument_panel,
+)
+
 
 class SteampunkPercentWidget(QWidget):
-    """Виджет процента выполнения в стиле стимпанк."""
-    
+    """Стимпанк-панель «ВЫПОЛНЕНО» с водомерной трубкой и 7-сегментным табло."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._value = 0
         self.setFixedHeight(80)
-        self.setMinimumWidth(180)
+        self.setMinimumWidth(186)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        
-    def set_value(self, value: int):
+
+    def set_value(self, value: int) -> None:
         self._value = max(0, min(100, int(value)))
         self.update()
-        
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ФОН ПАНЕЛИ (Тёмное дерево)
-        # ═══════════════════════════════════════════════════════════════
-        bg = QLinearGradient(0, 0, 0, h)
-        bg.setColorAt(0, QColor("#1a0c04"))
-        bg.setColorAt(0.5, QColor("#2a1808"))
-        bg.setColorAt(1, QColor("#1a0c04"))
-        
-        p.fillRect(0, 0, w, h, QBrush(bg))
-        
-        # ═══════════════════════════════════════════════════════════════
-        # РАМКА (Латунь)
-        # ═══════════════════════════════════════════════════════════════
-        p.setPen(QPen(C.BR_DARK, 2))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 4, 4)
-        
-        # Внутренняя рамка
-        p.setPen(QPen(C.BR_MID, 1))
-        p.drawRoundedRect(QRectF(3, 3, w - 6, h - 6), 3, 3)
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ЗАКЛЁПКИ ПО УГЛАМ
-        # ═══════════════════════════════════════════════════════════════
-        p.setPen(Qt.PenStyle.NoPen)
-        for x, y in [(6, 6), (w - 6, 6), (6, h - 6), (w - 6, h - 6)]:
-            rivet_grad = QRadialGradient(QPointF(x, y), 4)
-            rivet_grad.setColorAt(0, C.BR_SHINE)
-            rivet_grad.setColorAt(1, C.BR_DARK)
-            p.setBrush(QBrush(rivet_grad))
-            p.drawEllipse(QPointF(x, y), 3.5, 3.5)
-        
-        # ═══════════════════════════════════════════════════════════════
-        # НАЗВАНИЕ (Вверху)
-        # ═══════════════════════════════════════════════════════════════
-        p.setFont(QFont("Georgia", 9, QFont.Weight.Bold))
-        p.setPen(QPen(C.TXT_PARCH, 1))
-        p.drawText(QRectF(0, 4, w, 16), Qt.AlignmentFlag.AlignCenter, "ВЫПОЛНЕНО")
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ПРОГРЕСС-БАР (Посередине)
-        # ═══════════════════════════════════════════════════════════════
-        bar_y = 24
-        bar_h = 20
-        bar_x = 10
-        bar_w = w - 20
-        
-        # Фон бара
-        track_grad = QLinearGradient(0, bar_y, 0, bar_y + bar_h)
-        track_grad.setColorAt(0, QColor("#0a0604"))
-        track_grad.setColorAt(1, QColor("#1c0e06"))
-        
-        p.setBrush(QBrush(track_grad))
-        p.setPen(QPen(C.BR_SHADOW, 1))
-        p.drawRoundedRect(QRectF(bar_x, bar_y, bar_w, bar_h), 3, 3)
-        
-        # Заполнение
+
+    def _active_color(self) -> QColor:
+        if self._value >= 100:
+            return C.LED_GREEN
+        if self._value >= 50:
+            return C.BR_SHINE
         if self._value > 0:
-            fill_w = bar_w * self._value / 100
-            
-            # Цвет зависит от процента
-            if self._value < 50:
-                fill_col = C.LED_GREEN
-            elif self._value < 80:
-                fill_col = C.LED_AMBER
-            else:
-                fill_col = C.LED_HOT
-            
-            fill_grad = QLinearGradient(0, bar_y, 0, bar_y + bar_h)
-            fill_grad.setColorAt(0, fill_col.lighter(140))
-            fill_grad.setColorAt(0.5, fill_col)
-            fill_grad.setColorAt(1, fill_col.darker(130))
-            
-            p.setBrush(QBrush(fill_grad))
+            return C.LED_AMBER
+        return QColor("#9a7234")
+
+    def paintEvent(self, _) -> None:
+        p = QPainter(self)
+        if not p.isActive():
+            return
+        try:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w, h = float(self.width()), float(self.height())
+            val_col = self._active_color()
+
+            draw_steampunk_instrument_panel(p, w, h, "ХОД РЕЙСА", accent=val_col)
+
+            # ── 1. Верхнее водомерное стекло давления (прогресс-трубка) ──
+            cap_w = 5.5
+            tube = QRectF(18.0, 23.0, max(20.0, w - 36.0), 13.0)
+            track_g = QLinearGradient(0, tube.top(), 0, tube.bottom())
+            track_g.setColorAt(0.0, QColor("#060402"))
+            track_g.setColorAt(0.5, QColor("#150b04"))
+            track_g.setColorAt(1.0, QColor("#080502"))
+            p.setBrush(QBrush(track_g))
+            p.setPen(QPen(QColor("#5a3a12"), 1.0))
+            p.drawRoundedRect(tube, 3.0, 3.0)
+
+            if self._value > 0:
+                fill_w = max(4.0, (tube.width() - 2.0) * (self._value / 100.0))
+                fg = QLinearGradient(0, tube.top(), 0, tube.bottom())
+                fg.setColorAt(0.0, val_col.lighter(145))
+                fg.setColorAt(0.45, val_col)
+                fg.setColorAt(1.0, val_col.darker(155))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QBrush(fg))
+                p.drawRoundedRect(QRectF(tube.left() + 1.0, tube.top() + 1.5, fill_w, tube.height() - 3.0), 2.0, 2.0)
+
+            # Риски делений 25% / 50% / 75% и блик стеклянной трубки
+            p.setPen(QPen(QColor(225, 180, 96, 85), 0.85))
+            for frac in (0.25, 0.50, 0.75):
+                tx = tube.left() + tube.width() * frac
+                p.drawLine(QPointF(tx, tube.top() + 1.5), QPointF(tx, tube.top() + 5.0))
+                p.drawLine(QPointF(tx, tube.bottom() - 5.0), QPointF(tx, tube.bottom() - 1.5))
+
             p.setPen(Qt.PenStyle.NoPen)
-            p.drawRoundedRect(QRectF(bar_x + 1, bar_y + 1, fill_w - 2, bar_h - 2), 2, 2)
-            
-            # Блик на заполнении
-            shine_grad = QLinearGradient(0, bar_y, 0, bar_y + bar_h * 0.5)
-            shine_grad.setColorAt(0, QColor(255, 255, 255, 50))
-            shine_grad.setColorAt(1, QColor(255, 255, 255, 0))
-            p.setBrush(QBrush(shine_grad))
-            p.drawRoundedRect(QRectF(bar_x + 1, bar_y + 1, fill_w - 2, bar_h * 0.45), 2, 2)
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ЗНАЧЕНИЕ (Внизу, крупно)
-        # ═══════════════════════════════════════════════════════════════
-        p.setFont(QFont("Courier New", 18, QFont.Weight.Bold))
-        
-        # Цвет значения зависит от процента
-        if self._value < 50:
-            val_col = C.LED_GREEN
-        elif self._value < 80:
-            val_col = C.LED_AMBER
-        else:
-            val_col = C.LED_HOT
-        
-        p.setPen(QPen(val_col.lighter(120), 1.5))
-        p.drawText(QRectF(0, 48, w, 28), Qt.AlignmentFlag.AlignCenter, f"{self._value}%")
-        
-        p.end()
+            p.setBrush(QBrush(QColor(255, 245, 220, 42)))
+            p.drawRoundedRect(QRectF(tube.left() + 2.0, tube.top() + 1.5, tube.width() - 4.0, 3.2), 1.5, 1.5)
+
+            # Латунные торцевые муфты по краям водомерной трубки
+            for cx in (tube.left() - cap_w + 1.0, tube.right() - 1.0):
+                cg = QLinearGradient(0, tube.top() - 1.0, 0, tube.bottom() + 1.0)
+                cg.setColorAt(0.0, QColor("#2a1605"))
+                cg.setColorAt(0.35, QColor("#efc862"))
+                cg.setColorAt(1.0, QColor("#3a2008"))
+                p.setBrush(QBrush(cg))
+                p.setPen(QPen(QColor("#180b02"), 0.8))
+                p.drawRoundedRect(QRectF(cx, tube.top() - 1.0, cap_w, tube.height() + 2.0), 1.8, 1.8)
+
+            # ── 2. Нижнее 7-сегментное цифровое табло + контрольный глазок ──
+            draw_pilot_lamp(
+                p,
+                x := 22.0,
+                56.5,
+                4.3,
+                C.LED_GREEN if self._value >= 100 else C.LED_AMBER,
+                lit=self._value > 0,
+            )
+
+            win_left = x + 12.0
+            win_rect = QRectF(win_left, 41.5, max(50.0, w - win_left - 14.0), 30.0)
+            draw_digital_window(p, win_rect, accent=val_col)
+            txt = f"{self._value:>3d}%"
+            draw_seven_segment_string(p, win_rect, txt, val_col)
+            draw_glass_sheen(p, win_rect)
+        finally:
+            if p.isActive():
+                p.end()

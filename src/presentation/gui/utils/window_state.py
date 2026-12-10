@@ -71,9 +71,11 @@ def restore_window_state(window: QMainWindow, settings_group: str = "MainWindow"
 
         # Восстанавливаем геометрию
         geometry = settings.value("geometry")
+        geometry_restored = False
         if geometry is not None and isinstance(geometry, QByteArray):
-            window.restoreGeometry(geometry)
-            logger.debug("Window geometry restored")
+            geometry_restored = bool(window.restoreGeometry(geometry))
+            if geometry_restored:
+                logger.debug("Window geometry restored")
 
         # Восстанавливаем состояние (панели, тулбары)
         state = settings.value("windowState")
@@ -81,31 +83,32 @@ def restore_window_state(window: QMainWindow, settings_group: str = "MainWindow"
             window.restoreState(state)
             logger.debug("Window state restored")
 
-        # Восстанавливаем позицию и размер с ПРОВЕРКОЙ видимости
-        pos = settings.value("pos")
-        size = settings.value("size")
+        # Проверяем что окно находится в пределах хотя бы одного видимого экрана
+        from PyQt6.QtGui import QGuiApplication
+        screens = QGuiApplication.screens()
+        if not geometry_restored:
+            pos = settings.value("pos")
+            size = settings.value("size")
+            if pos and isinstance(pos, QPoint):
+                if screens and not any(s.availableGeometry().contains(pos) for s in screens):
+                    geo = screens[0].availableGeometry()
+                    w = size.width() if size and isinstance(size, QSize) else 1200
+                    h = size.height() if size and isinstance(size, QSize) else 900
+                    pos = QPoint(max(0, (geo.width() - w) // 2), max(0, (geo.height() - h) // 2))
+                window.move(pos)
+            if size and isinstance(size, QSize):
+                window.resize(size)
+        elif screens:
+            fg = window.frameGeometry()
+            if not any(s.availableGeometry().intersects(fg) for s in screens):
+                geo = screens[0].availableGeometry()
+                window.move(
+                    max(0, geo.x() + (geo.width() - window.width()) // 2),
+                    max(0, geo.y() + (geo.height() - window.height()) // 2),
+                )
 
-        if pos and isinstance(pos, QPoint):
-            # Проверяем что позиция в пределах экрана
-            from PyQt6.QtGui import QGuiApplication
-            screen = QGuiApplication.primaryScreen()
-            if screen:
-                geo = screen.availableGeometry()
-                # Если окно за пределами экрана — центрируем
-                if pos.x() < -200 or pos.x() > geo.right() or \
-                   pos.y() < -200 or pos.y() > geo.bottom():
-                    logger.warning(f"Window position {pos} out of screen, centering")
-                    pos = QPoint(
-                        max(0, (geo.width() - (size.width() if size and isinstance(size, QSize) else 1200)) // 2),
-                        max(0, (geo.height() - (size.height() if size and isinstance(size, QSize) else 900)) // 2)
-                    )
-            window.move(pos)
-
-        if size and isinstance(size, QSize):
-            window.resize(size)
-
-        # Восстанавливаем maximized состояние
-        is_maximized = settings.value("isMaximized", False)
+        # Корректный boolean-парсинг QSettings ("false" в str больше не делает showMaximized)
+        is_maximized = settings.value("isMaximized", False, type=bool)
         if is_maximized:
             window.showMaximized()
 

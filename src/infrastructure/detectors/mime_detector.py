@@ -7,12 +7,10 @@
            puremagic (опционально), logging
 """
 
-import sys
-import os
 import mimetypes
+import threading
 from pathlib import Path
 from typing import Optional, Tuple
-from functools import lru_cache
 import logging
 
 from src.domain.interfaces.detector import Detector
@@ -35,48 +33,80 @@ try:
 except ImportError:
     PUREMAGIC_AVAILABLE = False
 
-USE_LONG_PATHS = sys.platform == 'win32'
-
-def _ensure_win32_long_path(path: Path) -> str:
-    if not USE_LONG_PATHS:
-        return str(path)
-    path_str = str(path)
-    if path_str.startswith('\\\\?\\'):
-        return path_str
-    if path_str.startswith('\\\\'):
-        return '\\\\?\\UNC\\' + path_str[2:]
-    if os.path.isabs(path_str):
-        return '\\\\?\\' + path_str
-    abs_path = os.path.abspath(path_str)
-    return '\\\\?\\' + abs_path
-
 _PHOTO_VIDEO_MIME_TYPES = {
     'image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/tiff', 'image/webp',
     'image/heic', 'image/avif', 'video/mp4', 'video/x-msvideo', 'video/x-matroska',
     'video/quicktime', 'video/x-ms-wmv', 'video/webm', 'video/3gpp'
 }
 
+from collections import OrderedDict, namedtuple
+from src.shared.utils.path_utils import ensure_max_path
+
+_CacheInfo = namedtuple("CacheInfo", ["hits", "misses", "maxsize", "currsize"])
+
+
 class MimeDetector(Detector):
     def __init__(self, allow_extension_fallback: bool = True, enable_cache: bool = True, cache_size: int = 1024):
         self.allow_extension_fallback = allow_extension_fallback
         self.enable_cache = enable_cache
-        if enable_cache:
-            self._cached_get_mime = lru_cache(maxsize=cache_size)(self._uncached_get_mime)
-        else:
-            self._cached_get_mime = self._uncached_get_mime
+        self._cache_size = max(1, int(cache_size or 1024))
+        self._cache: "OrderedDict[Path, Optional[str]]" = OrderedDict()
+        self._cache_lock = threading.Lock()
+        self._hits = 0
+        self._misses = 0
+
+        import weakref
+
+        class _CacheProxy:
+            def __init__(self, owner_ref):
+                self._owner_ref = owner_ref
+
+            def cache_info(self):
+                o = self._owner_ref()
+                if o is None:
+                    return _CacheInfo(0, 0, 0, 0)
+                with o._cache_lock:
+                    return _CacheInfo(o._hits, o._misses, o._cache_size, len(o._cache))
+
+            def cache_clear(self):
+                o = self._owner_ref()
+                if o is not None:
+                    o.clear_cache()
+
+        self._cached_get_mime = _CacheProxy(weakref.ref(self))
+
+    def clear_cache(self) -> None:
+        with self._cache_lock:
+            self._cache.clear()
+            self._hits = 0
+            self._misses = 0
 
     def detect(self, file_path: Path) -> Optional[str]:
-        if not file_path.exists() or not file_path.is_file():
+        ext_path = ensure_max_path(file_path)
+        if not ext_path.exists() or not ext_path.is_file():
             return None
-        # Всегда передаём Path для единообразия
-        return self._cached_get_mime(file_path)
+        if not self.enable_cache:
+            return self._uncached_get_mime(file_path)
+        with self._cache_lock:
+            if file_path in self._cache:
+                self._hits += 1
+                self._cache.move_to_end(file_path)
+                return self._cache[file_path]
+            self._misses += 1
+        result = self._uncached_get_mime(file_path)
+        with self._cache_lock:
+            self._cache[file_path] = result
+            self._cache.move_to_end(file_path)
+            if len(self._cache) > self._cache_size:
+                self._cache.popitem(last=False)
+        return result
 
     def _uncached_get_mime(self, file_path: Path) -> Optional[str]:
+        long_path_str = str(ensure_max_path(file_path))
         # Python magic
         if PYTHON_MAGIC_AVAILABLE:
             try:
-                path_str = _ensure_win32_long_path(file_path)
-                mime = magic.from_file(path_str, mime=True)
+                mime = magic.from_file(long_path_str, mime=True)
                 if mime and mime != 'application/octet-stream':
                     return mime.lower()
             except Exception:
@@ -84,7 +114,7 @@ class MimeDetector(Detector):
 
         if FILETYPE_AVAILABLE:
             try:
-                kind = filetype.guess(str(file_path))
+                kind = filetype.guess(long_path_str)
                 if kind:
                     return kind.mime.lower()
             except Exception:
@@ -92,7 +122,7 @@ class MimeDetector(Detector):
 
         if PUREMAGIC_AVAILABLE:
             try:
-                matches = puremagic.magic_file(str(file_path))
+                matches = puremagic.magic_file(long_path_str)
                 if matches and matches[0].mime_type:
                     return matches[0].mime_type.lower()
             except Exception:
@@ -143,8 +173,3 @@ class MimeDetector(Detector):
 
     def is_any_detector_available(self) -> bool:
         return PYTHON_MAGIC_AVAILABLE or FILETYPE_AVAILABLE or PUREMAGIC_AVAILABLE or self.allow_extension_fallback
-
-    def clear_cache(self):
-        if self.enable_cache:
-            self._cached_get_mime.cache_clear()
-            logger.debug("Кэш MimeDetector очищен")

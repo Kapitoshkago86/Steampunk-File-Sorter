@@ -10,14 +10,17 @@ from PyQt6.QtCore import Qt, pyqtSignal, QDate
 from PyQt6.QtGui import QColor, QBrush, QFont
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QCheckBox, QTableWidget, QTableWidgetItem, QHeaderView,
-    QPushButton, QApplication, QFileDialog, QMessageBox,
-    QComboBox, QDateEdit, QGroupBox, QSplitter
+    QTableWidget, QTableWidgetItem, QHeaderView,
+    QApplication, QFileDialog, QMessageBox,
+    QComboBox, QDateEdit, QGroupBox
 )
+from src.presentation.gui.theme import C
+from src.presentation.gui.widgets.steam_button import SteamButton
+from src.presentation.gui.widgets.steampunk_chrome import LedFilterCheckBox
 from datetime import datetime, timedelta
-from typing import List, Optional
+import html
+from typing import List, Optional, Sequence, Tuple, Union
 import csv
-import os
 
 class LogEntry:
     def __init__(self, timestamp: datetime, level: str, message: str):
@@ -30,7 +33,7 @@ class EventLogDialog(QDialog):
     """Диалог отображения журнала событий с фильтрацией и экспортом."""
     log_cleared = pyqtSignal()  # сигнал для синхронизации с основным логом
 
-    def __init__(self, parent=None, log_messages: Optional[List[str]] = None):
+    def __init__(self, parent=None, log_messages: Optional[Sequence[Union[str, Tuple[datetime, str, str]]]] = None):
         super().__init__(parent)
         self.setWindowTitle("📜 ЖУРНАЛ СОБЫТИЙ — БОРТОВОЙ САМОПИСЕЦ")
         self.setMinimumSize(1000, 700)
@@ -40,35 +43,36 @@ class EventLogDialog(QDialog):
         self._setup_ui()
         self._apply_filters()
 
-    def _parse_log_messages(self, messages: List[str]):
-        """Парсит строки лога, извлекая время и уровень через регулярные выражения."""
+    def _parse_log_messages(self, messages: Sequence[Union[str, Tuple[datetime, str, str]]]):
+        """Принимает структурированные кортежи (timestamp, level, text) либо строки лога."""
         import re
-        # Поддержка нескольких форматов
         log_patterns = [
-            # Формат loguru: 2024-01-15 14:30:45.123 | INFO     | module:function:42 - Сообщение
-            r'(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})[.|]?\s*\|?\s*(INFO|ERROR|WARNING|DEBUG|SUCCESS|CRITICAL)\s*\|?\s*(.+)',
-            # Формат [HH:MM:SS] LEVEL: Сообщение
-            r'\[(\d{2}:\d{2}:\d{2})\]\s*(INFO|ERROR|WARNING|DEBUG|SUCCESS|CRITICAL)\s*:?\s*(.+)',
-            # Формат HH:MM:SS - Сообщение (без уровня)
+            r'(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})[.|]?\s*\|?\s*(INFO|ERROR|WARNING|WARN|DEBUG|DONE|SCAN|DUP|SUCCESS|CRITICAL)\s*\|?\s*(.+)',
+            r'\[(\d{2}:\d{2}:\d{2})\]\s*(INFO|ERROR|WARNING|WARN|DEBUG|DONE|SCAN|DUP|SUCCESS|CRITICAL)\s*:?\s*(.+)',
             r'(\d{2}:\d{2}:\d{2})\s*[-–—]\s*(.+)',
         ]
 
         for msg in messages:
+            if isinstance(msg, (tuple, list)) and len(msg) >= 3:
+                ts_val, lvl_val, txt_val = msg[0], str(msg[1]).upper(), str(msg[2]).strip()
+                ts = ts_val if isinstance(ts_val, datetime) else datetime.now()
+                self._entries.append(LogEntry(ts, lvl_val, txt_val))
+                continue
+
+            msg_str = str(msg).strip()
             timestamp = datetime.now()
             level = "INFO"
-            text = msg.strip()
+            text = msg_str
 
-            parsed = False
             for pattern in log_patterns:
-                match = re.match(pattern, msg.strip(), re.IGNORECASE)
+                match = re.match(pattern, msg_str, re.IGNORECASE)
                 if match:
                     groups = match.groups()
                     if len(groups) == 3:
-                        # Есть время, уровень и текст
                         try:
-                            if '-' in groups[0]:  # Полный формат даты
+                            if '-' in groups[0]:
                                 timestamp = datetime.strptime(groups[0], '%Y-%m-%d %H:%M:%S')
-                            else:  # Только время
+                            else:
                                 timestamp = datetime.now().replace(
                                     hour=int(groups[0][0:2]),
                                     minute=int(groups[0][3:5]),
@@ -79,7 +83,6 @@ class EventLogDialog(QDialog):
                         level = groups[1].upper()
                         text = groups[2].strip()
                     elif len(groups) == 2:
-                        # Только время и текст
                         try:
                             timestamp = datetime.now().replace(
                                 hour=int(groups[0][0:2]),
@@ -89,12 +92,7 @@ class EventLogDialog(QDialog):
                         except Exception:
                             pass
                         text = groups[1].strip()
-                    parsed = True
                     break
-
-            if not parsed:
-                # Если не удалось распознать, используем сообщение как есть
-                text = msg.strip()
 
             self._entries.append(LogEntry(timestamp, level, text))
 
@@ -138,7 +136,7 @@ class EventLogDialog(QDialog):
         date_layout.addWidget(QLabel("по"))
         date_layout.addWidget(self.end_date_edit)
 
-        self.apply_date_btn = QPushButton("Применить")
+        self.apply_date_btn = SteamButton("Применить", SteamButton.BRASS, "", 28)
         self.apply_date_btn.setEnabled(False)
         self.apply_date_btn.clicked.connect(self._apply_filters)
         date_layout.addWidget(self.apply_date_btn)
@@ -157,29 +155,25 @@ class EventLogDialog(QDialog):
         # ---- Фильтры по уровню ----
         filter_layout = QHBoxLayout()
 
-        self.all_check = QCheckBox("Все")
+        self.all_check = LedFilterCheckBox("Все", C.BR_LIGHT)
         self.all_check.setChecked(True)
         self.all_check.toggled.connect(self._on_all_toggled)
         filter_layout.addWidget(self.all_check)
 
-        self.error_check = QCheckBox("❌ Ошибки")
-        self.error_check.setStyleSheet("color:#e83010;")
-        self.error_check.toggled.connect(self._apply_filters)
+        self.error_check = LedFilterCheckBox("Ошибки", C.LED_HOT)
+        self.error_check.toggled.connect(self._on_level_toggled)
         filter_layout.addWidget(self.error_check)
 
-        self.warning_check = QCheckBox("⚠ Предупреждения")
-        self.warning_check.setStyleSheet("color:#e8a020;")
-        self.warning_check.toggled.connect(self._apply_filters)
+        self.warning_check = LedFilterCheckBox("Предупреждения", C.LED_AMBER)
+        self.warning_check.toggled.connect(self._on_level_toggled)
         filter_layout.addWidget(self.warning_check)
 
-        self.info_check = QCheckBox("ℹ Инфо")
-        self.info_check.setStyleSheet("color:#40e820;")
-        self.info_check.toggled.connect(self._apply_filters)
+        self.info_check = LedFilterCheckBox("Инфо", C.LED_GREEN)
+        self.info_check.toggled.connect(self._on_level_toggled)
         filter_layout.addWidget(self.info_check)
 
-        self.done_check = QCheckBox("✅ Завершено")
-        self.done_check.setStyleSheet("color:#20d0a0;")
-        self.done_check.toggled.connect(self._apply_filters)
+        self.done_check = LedFilterCheckBox("Завершено", C.LED_TEAL)
+        self.done_check.toggled.connect(self._on_level_toggled)
         filter_layout.addWidget(self.done_check)
 
         filter_layout.addStretch()
@@ -208,27 +202,26 @@ class EventLogDialog(QDialog):
         # ---- Кнопки действий ----
         btn_layout = QHBoxLayout()
 
-        self.copy_btn = QPushButton("📋 Копировать выделенное")
+        self.copy_btn = SteamButton("Копировать выделенное", SteamButton.DARK, "📋", 34)
         self.copy_btn.clicked.connect(self._copy_selected)
         btn_layout.addWidget(self.copy_btn)
 
-        self.export_csv_btn = QPushButton("📄 Экспорт в CSV")
+        self.export_csv_btn = SteamButton("Экспорт в CSV", SteamButton.TEAL, "📄", 34)
         self.export_csv_btn.clicked.connect(self._export_csv)
         btn_layout.addWidget(self.export_csv_btn)
 
-        self.export_html_btn = QPushButton("🌐 Экспорт в HTML")
+        self.export_html_btn = SteamButton("Экспорт в HTML", SteamButton.TEAL, "🌐", 34)
         self.export_html_btn.clicked.connect(self._export_html)
         btn_layout.addWidget(self.export_html_btn)
 
-        self.clear_btn = QPushButton("🧹 Очистить журнал")
-        self.clear_btn.setStyleSheet("color:#e83010; font-weight:bold;")
+        self.clear_btn = SteamButton("Очистить журнал", SteamButton.RED, "🧹", 34)
         self.clear_btn.clicked.connect(self._clear_log)
         btn_layout.addWidget(self.clear_btn)
 
         btn_layout.addStretch()
 
-        self.close_btn = QPushButton("Закрыть")
-        self.close_btn.setMinimumWidth(100)
+        self.close_btn = SteamButton("Закрыть", SteamButton.BRASS, "", 34)
+        self.close_btn.setMinimumWidth(110)
         self.close_btn.clicked.connect(self.accept)
         btn_layout.addWidget(self.close_btn)
 
@@ -251,11 +244,18 @@ class EventLogDialog(QDialog):
 
     def _on_all_toggled(self, checked):
         if checked:
-            self.error_check.setChecked(False)
-            self.warning_check.setChecked(False)
-            self.info_check.setChecked(False)
-            self.done_check.setChecked(False)
-            self._apply_filters()
+            for cb in (self.error_check, self.warning_check, self.info_check, self.done_check):
+                cb.blockSignals(True)
+                cb.setChecked(False)
+                cb.blockSignals(False)
+        self._apply_filters()
+
+    def _on_level_toggled(self, checked):
+        if checked and self.all_check.isChecked():
+            self.all_check.blockSignals(True)
+            self.all_check.setChecked(False)
+            self.all_check.blockSignals(False)
+        self._apply_filters()
 
     def _apply_filters(self):
         """Применяет все фильтры к записям и обновляет таблицу."""
@@ -295,15 +295,17 @@ class EventLogDialog(QDialog):
             level_visible = False
             level_upper = e.level.upper()
 
-            if level_upper == "ERROR" and show_error:
+            if show_all:
+                level_visible = True
+            elif level_upper in ("ERROR", "CRITICAL") and show_error:
                 level_visible = True
             elif level_upper in ("WARN", "WARNING") and show_warning:
                 level_visible = True
-            elif level_upper == "INFO" and show_info:
+            elif level_upper in ("INFO", "DEBUG") and show_info:
                 level_visible = True
             elif level_upper in ("DONE", "SCAN", "DUP", "SUCCESS") and show_done:
                 level_visible = True
-            elif not show_all and not any([show_error, show_warning, show_info, show_done]):
+            elif not any([show_error, show_warning, show_info, show_done]):
                 level_visible = True
 
             # Фильтр по дате
@@ -327,36 +329,50 @@ class EventLogDialog(QDialog):
 
     def _populate_table(self, entries):
         """Заполняет таблицу переданными записями."""
-        self.table.setRowCount(len(entries))
+        was_sorting = self.table.isSortingEnabled()
+        self.table.setSortingEnabled(False)
+        try:
+            self.table.setRowCount(len(entries))
 
-        for row, e in enumerate(entries):
-            time_item = QTableWidgetItem(e.timestamp.strftime("%H:%M:%S"))
-            time_item.setData(Qt.ItemDataRole.UserRole, e.timestamp)
-            time_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.table.setItem(row, 0, time_item)
+            class _TimestampItem(QTableWidgetItem):
+                def __lt__(self, other: QTableWidgetItem) -> bool:
+                    a = self.data(Qt.ItemDataRole.UserRole)
+                    b = other.data(Qt.ItemDataRole.UserRole) if other else None
+                    if a is not None and b is not None:
+                        return a < b
+                    return super().__lt__(other)
 
-            level_item = QTableWidgetItem(e.level)
-            level_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            for row, e in enumerate(entries):
+                time_item = _TimestampItem(e.timestamp.strftime("%H:%M:%S"))
+                time_item.setData(Qt.ItemDataRole.UserRole, e.timestamp)
+                time_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.table.setItem(row, 0, time_item)
 
-            # Цветовая дифференциация
-            if e.level.upper() == "ERROR":
-                level_item.setBackground(QBrush(QColor(255, 200, 200)))
-                level_item.setForeground(QBrush(QColor(100, 0, 0)))
-                level_item.setFont(QFont("Georgia", 10, QFont.Weight.Bold))
-            elif e.level.upper() in ("WARN", "WARNING"):
-                level_item.setBackground(QBrush(QColor(255, 255, 200)))
-                level_item.setForeground(QBrush(QColor(100, 80, 0)))
-            elif e.level.upper() == "INFO":
-                level_item.setBackground(QBrush(QColor(200, 255, 200)))
-                level_item.setForeground(QBrush(QColor(0, 80, 0)))
-            elif e.level.upper() in ("DONE", "SCAN", "DUP", "SUCCESS"):
-                level_item.setBackground(QBrush(QColor(200, 220, 255)))
-                level_item.setForeground(QBrush(QColor(0, 0, 100)))
+                level_item = QTableWidgetItem(e.level)
+                level_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
-            self.table.setItem(row, 1, level_item)
+                # Цветовая дифференциация в тёмной стимпанк-палитре
+                lvl = e.level.upper()
+                if lvl in ("ERROR", "CRITICAL"):
+                    level_item.setBackground(QBrush(QColor("#3a0e08")))
+                    level_item.setForeground(QBrush(QColor("#ff7058")))
+                    level_item.setFont(QFont("Georgia", 10, QFont.Weight.Bold))
+                elif lvl in ("WARN", "WARNING"):
+                    level_item.setBackground(QBrush(QColor("#382606")))
+                    level_item.setForeground(QBrush(QColor("#f0b840")))
+                elif lvl in ("INFO", "DEBUG"):
+                    level_item.setBackground(QBrush(QColor("#142818")))
+                    level_item.setForeground(QBrush(QColor("#78d890")))
+                elif lvl in ("DONE", "SCAN", "DUP", "SUCCESS"):
+                    level_item.setBackground(QBrush(QColor("#102634")))
+                    level_item.setForeground(QBrush(QColor("#68c8e8")))
 
-            msg_item = QTableWidgetItem(e.message)
-            self.table.setItem(row, 2, msg_item)
+                self.table.setItem(row, 1, level_item)
+
+                msg_item = QTableWidgetItem(e.message)
+                self.table.setItem(row, 2, msg_item)
+        finally:
+            self.table.setSortingEnabled(was_sorting)
 
     def _update_count(self):
         """Обновляет счётчик видимых записей."""
@@ -376,10 +392,11 @@ class EventLogDialog(QDialog):
 
         lines = []
         for row in sorted(rows):
-            time = self.table.item(row, 0).text()
-            level = self.table.item(row, 1).text()
-            msg = self.table.item(row, 2).text()
-            lines.append(f"[{time}] {level}: {msg}")
+            t_it, l_it, m_it = self.table.item(row, 0), self.table.item(row, 1), self.table.item(row, 2)
+            time_str = t_it.text() if t_it else ""
+            level_str = l_it.text() if l_it else ""
+            msg_str = m_it.text() if m_it else ""
+            lines.append(f"[{time_str}] {level_str}: {msg_str}")
 
         if lines:
             QApplication.clipboard().setText("\n".join(lines))
@@ -403,10 +420,12 @@ class EventLogDialog(QDialog):
                 writer.writerow(["Время", "Уровень", "Сообщение"])
 
                 for row in range(self.table.rowCount()):
-                    time = self.table.item(row, 0).text()
-                    level = self.table.item(row, 1).text()
-                    msg = self.table.item(row, 2).text()
-                    writer.writerow([time, level, msg])
+                    t_it, l_it, m_it = self.table.item(row, 0), self.table.item(row, 1), self.table.item(row, 2)
+                    writer.writerow([
+                        t_it.text() if t_it else "",
+                        l_it.text() if l_it else "",
+                        m_it.text() if m_it else "",
+                    ])
 
             QMessageBox.information(self, "✅ Успех", f"Журнал экспортирован в:\n{path}")
         except Exception as e:
@@ -425,11 +444,11 @@ class EventLogDialog(QDialog):
             return
 
         try:
-            html = [
+            html_lines = [
                 "<!DOCTYPE html>",
                 "<html><head>",
                 "<meta charset='utf-8'>",
-                "<title>Журнал событий — File Sorter Pro</title>",
+                "<title>Бортовой самописец — Механический Сортировщик Файлов</title>",
                 "<style>",
                 "body{background:#1a0c04;color:#d8c090;font-family:Georgia;margin:20px;}",
                 "h1{color:#e8c848;border-bottom:2px solid #6a4010;padding-bottom:10px;}",
@@ -438,12 +457,12 @@ class EventLogDialog(QDialog):
                 "td{border:1px solid #5a3808;padding:8px;}",
                 "tr:nth-child(even){background:#2a1808;}",
                 "tr:hover{background:#4a3010;}",
-                ".error{background:#ffc8c8;color:#800000;}",
-                ".warning{background:#ffffc8;color:#806000;}",
-                ".info{background:#c8ffc8;color:#006000;}",
-                ".done{background:#c8c8ff;color:#000080;}",
+                ".error{background:#3a0e08;color:#ff7058;font-weight:bold;}",
+                ".warning{background:#382606;color:#f0b840;}",
+                ".info{background:#142818;color:#78d890;}",
+                ".done{background:#102634;color:#68c8e8;}",
                 "</style></head><body>",
-                f"<h1>📜 Журнал событий</h1>",
+                "<h1>📜 Журнал событий</h1>",
                 f"<p>Создан: {datetime.now().strftime('%d.%m.%Y %H:%M:%S')}</p>",
                 f"<p>Всего записей: {self.table.rowCount()}</p>",
                 "<table>",
@@ -451,31 +470,32 @@ class EventLogDialog(QDialog):
             ]
 
             for row in range(self.table.rowCount()):
-                time = self.table.item(row, 0).text()
-                level_item = self.table.item(row, 1)
-                level = level_item.text()
-                msg = self.table.item(row, 2).text()
+                t_it, l_it, m_it = self.table.item(row, 0), self.table.item(row, 1), self.table.item(row, 2)
+                time_str = t_it.text() if t_it else ""
+                level = l_it.text() if l_it else ""
+                msg = m_it.text() if m_it else ""
 
                 css_class = ""
-                if level.upper() == "ERROR":
+                lvl_u = level.upper()
+                if lvl_u in ("ERROR", "CRITICAL"):
                     css_class = "error"
-                elif level.upper() in ("WARN", "WARNING"):
+                elif lvl_u in ("WARN", "WARNING"):
                     css_class = "warning"
-                elif level.upper() == "INFO":
+                elif lvl_u in ("INFO", "DEBUG"):
                     css_class = "info"
-                elif level.upper() in ("DONE", "SCAN", "DUP", "SUCCESS"):
+                elif lvl_u in ("DONE", "SCAN", "DUP", "SUCCESS"):
                     css_class = "done"
 
-                html.append(f"<tr class='{css_class}'>")
-                html.append(f"<td>{time}</td>")
-                html.append(f"<td>{level}</td>")
-                html.append(f"<td>{msg}</td>")
-                html.append("</tr>")
+                html_lines.append(f"<tr class='{css_class}'>")
+                html_lines.append(f"<td>{html.escape(time_str)}</td>")
+                html_lines.append(f"<td>{html.escape(level)}</td>")
+                html_lines.append(f"<td>{html.escape(msg)}</td>")
+                html_lines.append("</tr>")
 
-            html.append("</table></body></html>")
+            html_lines.append("</table></body></html>")
 
             with open(path, 'w', encoding='utf-8') as f:
-                f.write("\n".join(html))
+                f.write("\n".join(html_lines))
 
             QMessageBox.information(self, "✅ Успех", f"Журнал экспортирован в:\n{path}")
         except Exception as e:

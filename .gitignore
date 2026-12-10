@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+
+# Build / Packaging
+build/
+dist/
+*.egg-info/
+*.spec
+
+# Testing & Linters
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Runtime artifacts & caches
+logs/
+cache/
+config/settings.json
+*.log
+debug_categorization.json
+
+# Local backups
+.auto_backups/
+*.bak
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

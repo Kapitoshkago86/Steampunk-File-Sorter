@@ -5,8 +5,7 @@
 Назначение: Контроллер операций сортировки (MVC Pattern)
 """
 from PyQt6.QtCore import QObject, pyqtSignal, pyqtSlot
-from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Dict, Any
 from loguru import logger
 
 class SortingController(QObject):
@@ -21,21 +20,14 @@ class SortingController(QObject):
         category_stats: Статистика по категориям (dict)
     """
 
-    # Сигналы (определяются как атрибуты класса, НЕ как декораторы!)
     started = pyqtSignal()
     finished = pyqtSignal(object)
     error = pyqtSignal(Exception, str)
-    progress = pyqtSignal(int, int, str, str)
+    progress = pyqtSignal(int, int)
+    stage_progress = pyqtSignal(int, int, int, str)
     category_stats = pyqtSignal(dict)
 
     def __init__(self, sorting_service, parent=None):
-        """
-        Инициализация контроллера.
-
-        Args:
-            sorting_service: Сервис сортировки для управления операциями
-            parent: Родительский QObject
-        """
         super().__init__(parent)
         self._service = sorting_service
         self._is_running = False
@@ -49,42 +41,25 @@ class SortingController(QObject):
             self._service.error.connect(self._on_error)
         if hasattr(self._service, 'progress'):
             self._service.progress.connect(self._on_progress)
+        if hasattr(self._service, 'stage_progress'):
+            self._service.stage_progress.connect(self.stage_progress.emit)
         if hasattr(self._service, 'category_stats_updated'):
             self._service.category_stats_updated.connect(self._on_category_stats)
 
     def start_scan(self, source_path: str) -> None:
-        """
-        Запуск сканирования.
-
-        Args:
-            source_path: Путь к исходной папке
-        """
         logger.debug(f"SortingController.start_scan: {source_path}")
         self._is_running = True
         self._service.start_scan(source_path)
 
-    def start_dedup(self, source_path: str) -> None:
-        """
-        Запуск дедупликации.
-
-        Args:
-            source_path: Путь к исходной папке
-        """
+    def start_dedup(self, source_path: str, scanned_files=None) -> None:
         logger.debug(f"SortingController.start_dedup: {source_path}")
         self._is_running = True
-        self._service.start_dedup(source_path)
+        self._service.start_dedup(source_path, scanned_files or [])
 
-    def start_sort(self, source_path: str, dest_path: str) -> None:
-        """
-        Запуск сортировки.
-
-        Args:
-            source_path: Путь к исходной папке
-            dest_path: Путь к папке назначения
-        """
+    def start_sort(self, source_path: str, dest_path: str, scanned_files=None) -> None:
         logger.debug(f"SortingController.start_sort: {source_path} → {dest_path}")
         self._is_running = True
-        self._service.start_sort(source_path, dest_path)
+        self._service.start_sort(source_path, dest_path, scanned_files or [])
 
     def cancel(self) -> None:
         """Отмена операции."""
@@ -121,18 +96,10 @@ class SortingController(QObject):
         self._is_running = False
         self.error.emit(exc, msg)
 
-    @pyqtSlot(int, int, str, str)
-    def _on_progress(self, current: int, total: int, stage: str, filename: str) -> None:
-        """
-        Обработка сигнала прогресса.
-
-        Args:
-            current: Текущий прогресс
-            total: Всего элементов
-            stage: Текущий этап
-            filename: Имя текущего файла
-        """
-        self.progress.emit(current, total, stage, filename)
+    @pyqtSlot(int, int)
+    def _on_progress(self, current: int, total: int) -> None:
+        """Обработка сигнала общего прогресса."""
+        self.progress.emit(current, total)
 
     @pyqtSlot(dict)
     def _on_category_stats(self, stats: Dict[str, Any]) -> None:

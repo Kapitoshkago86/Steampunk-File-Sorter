@@ -9,12 +9,18 @@ QMainWindow, QWidget {
 }
 
 QSplitter::handle {
-    background: #2a1808;
-    width: 5px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #1a0c04, stop:0.5 #5a3808, stop:1 #1a0c04);
+    border-left: 1px solid #3a2008;
+    border-right: 1px solid #3a2008;
+    width: 6px;
 }
 
 QSplitter::handle:hover {
-    background: #6a4010;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #3a2008, stop:0.5 #c89020, stop:1 #3a2008);
+    border-left: 1px solid #8a6010;
+    border-right: 1px solid #8a6010;
 }
 
 QToolTip {
@@ -104,6 +110,10 @@ QLineEdit[error="true"] {
     border-color: #e83010;
 }
 
+QLineEdit[dropHighlight="true"] {
+    border: 1.5px solid #f8e040;
+}
+
 /* ── QPushButton ──────────────────────────────────────── */
 QPushButton {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
@@ -130,6 +140,10 @@ QPushButton:disabled {
     background: #2a1808;
     color: #5a4020;
     border: 1px solid #3a2808;
+}
+
+QPushButton:focus {
+    border: 1.5px solid #f8e040;
 }
 
 /* ── QLabel ───────────────────────────────────────────── */
@@ -276,6 +290,62 @@ QCheckBox::indicator:checked {
 
 QCheckBox::indicator:hover {
     border-color: #c89020;
+}
+
+QCheckBox:focus {
+    color: #f8e878;
+}
+
+QCheckBox::indicator:focus {
+    border: 1.5px solid #f8e040;
+}
+
+/* ── QDateEdit & QCalendarWidget ──────────────────────── */
+QDateEdit {
+    background: #0d0804;
+    border: 1.5px solid #5a3808;
+    border-radius: 4px;
+    color: #d8c060;
+    font-family: 'Courier New';
+    font-size: 11px;
+    padding: 4px 8px;
+}
+
+QDateEdit:focus, QDateEdit:hover {
+    border-color: #c89020;
+}
+
+QDateEdit::drop-down {
+    background: #2a1808;
+    border-left: 1px solid #5a3808;
+    width: 18px;
+}
+
+QCalendarWidget QWidget {
+    background: #150c04;
+    color: #d8c090;
+    alternate-background-color: #1e1006;
+}
+
+QCalendarWidget QToolButton {
+    background: #2a1808;
+    color: #e8c848;
+    border: 1px solid #5a3808;
+    border-radius: 3px;
+    padding: 3px 6px;
+    font-family: Georgia;
+    font-weight: bold;
+}
+
+QCalendarWidget QToolButton:hover {
+    background: #5a3808;
+}
+
+QCalendarWidget QAbstractItemView:enabled {
+    background: #0d0804;
+    color: #d8c090;
+    selection-background-color: #8a5810;
+    selection-color: #f8e878;
 }
 
 /* ── QSpinBox ─────────────────────────────────────────── */

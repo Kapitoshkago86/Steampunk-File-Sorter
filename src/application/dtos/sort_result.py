@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 @dataclass
 class SortResult:
@@ -19,5 +19,6 @@ class SortResult:
     average_speed_mb_per_sec: float = 0.0
     destination_path: str = ""
     category_stats: Dict[str, Tuple[int, int]] = field(default_factory=dict)
-    scanned_files: List[any] = field(default_factory=list)
+    scanned_files: List[Any] = field(default_factory=list)
     rolled_back: int = 0  # Количество файлов, возвращённых при откате
+    cancelled: bool = False  # Признак прерывания операции пользователем

@@ -2,118 +2,106 @@
 """
 Модуль: steampunk_datetime_widget.py
 Слой: presentation.gui.widgets
-Назначение: Виджет отображения даты и времени в стиле стимпанк.
+Назначение: Виджет хронометра в стиле стимпанк с большими 7-сегментными
+           цифровыми часами (ЧЧ:ММ:СС) и барабанной строкой даты.
 Высота: 80px, горизонтальное расположение.
 """
+
 from datetime import datetime
-from PyQt6.QtCore import Qt, QRectF, QPointF, pyqtSlot
-from PyQt6.QtGui import QPainter, QPen, QBrush, QColor, QLinearGradient, QRadialGradient, QFont
+
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSlot
+from PyQt6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
+
 from src.presentation.gui.theme import C
+from src.presentation.gui.widgets.steampunk_digital_clock import (
+    draw_digital_window,
+    draw_glass_sheen,
+    draw_pilot_lamp,
+    draw_seven_segment_string,
+    draw_steampunk_instrument_panel,
+)
+
 
 class SteampunkDateTimeWidget(QWidget):
-    """Виджет даты и времени в стиле стимпанк."""
-    
+    """Стимпанк-панель «ХРОНОМЕТР» с цифровыми часами и механической датой."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._current_time = datetime.now()
         self.setFixedHeight(80)
-        self.setMinimumWidth(220)
+        self.setMinimumWidth(226)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        
+
     @pyqtSlot(datetime)
-    def set_time(self, dt: datetime):
+    def set_time(self, dt: datetime) -> None:
         self._current_time = dt
         self.update()
-        
-    def paintEvent(self, _):
+
+    def _draw_drum_calendar(self, p: QPainter, rect: QRectF) -> None:
+        """Рисует нижнюю механическую планку даты с 3 окошками: ДД | ММ | ГГГГ."""
+        bg = QLinearGradient(0, rect.top(), 0, rect.bottom())
+        bg.setColorAt(0.0, QColor("#0d0703"))
+        bg.setColorAt(0.5, QColor("#180e06"))
+        bg.setColorAt(1.0, QColor("#0b0602"))
+        p.setBrush(QBrush(bg))
+        p.setPen(QPen(QColor("#78521a"), 0.9))
+        p.drawRoundedRect(rect, 3.0, 3.0)
+
+        parts = (
+            (self._current_time.strftime("%d"), 0.25),
+            (self._current_time.strftime("%m"), 0.25),
+            (self._current_time.strftime("%Y"), 0.50),
+        )
+        df = QFont("Courier New")
+        df.setPixelSize(10)
+        df.setBold(True)
+        p.setFont(df)
+
+        cur_x = rect.left()
+        for idx, (text, share) in enumerate(parts):
+            cw = rect.width() * share
+            cell = QRectF(cur_x, rect.top(), cw, rect.height())
+            if idx > 0:
+                p.setPen(QPen(QColor("#6d4916"), 0.9))
+                p.drawLine(QPointF(cur_x, rect.top() + 2.0), QPointF(cur_x, rect.bottom() - 2.0))
+            p.setPen(QPen(QColor(0, 0, 0, 175)))
+            p.drawText(cell.translated(0.6, 0.6), Qt.AlignmentFlag.AlignCenter, text)
+            p.setPen(QPen(QColor("#ebd08a")))
+            p.drawText(cell, Qt.AlignmentFlag.AlignCenter, text)
+            cur_x += cw
+
+    def paintEvent(self, _) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ФОН ПАНЕЛИ (Тёмное дерево)
-        # ═══════════════════════════════════════════════════════════════
-        bg = QLinearGradient(0, 0, 0, h)
-        bg.setColorAt(0, QColor("#1a0c04"))
-        bg.setColorAt(0.5, QColor("#2a1808"))
-        bg.setColorAt(1, QColor("#1a0c04"))
-        
-        p.fillRect(0, 0, w, h, QBrush(bg))
-        
-        # ═══════════════════════════════════════════════════════════════
-        # РАМКА (Латунь)
-        # ═══════════════════════════════════════════════════════════════
-        p.setPen(QPen(C.BR_DARK, 2))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), 4, 4)
-        
-        # Внутренняя рамка
-        p.setPen(QPen(C.BR_MID, 1))
-        p.drawRoundedRect(QRectF(3, 3, w - 6, h - 6), 3, 3)
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ЗАКЛЁПКИ ПО УГЛАМ
-        # ═══════════════════════════════════════════════════════════════
-        p.setPen(Qt.PenStyle.NoPen)
-        for x, y in [(6, 6), (w - 6, 6), (6, h - 6), (w - 6, h - 6)]:
-            rivet_grad = QRadialGradient(QPointF(x, y), 4)
-            rivet_grad.setColorAt(0, C.BR_SHINE)
-            rivet_grad.setColorAt(1, C.BR_DARK)
-            p.setBrush(QBrush(rivet_grad))
-            p.drawEllipse(QPointF(x, y), 3.5, 3.5)
-        
-        # ═══════════════════════════════════════════════════════════════
-        # НАЗВАНИЕ (Вверху)
-        # ═══════════════════════════════════════════════════════════════
-        p.setFont(QFont("Georgia", 9, QFont.Weight.Bold))
-        p.setPen(QPen(C.TXT_PARCH, 1))
-        p.drawText(QRectF(0, 4, w, 16), Qt.AlignmentFlag.AlignCenter, "ДАТА И ВРЕМЯ")
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ИКОНКА КАЛЕНДАРЯ (Посередине слева)
-        # ═══════════════════════════════════════════════════════════════
-        cal_x = w * 0.15
-        cal_y = h * 0.45
-        cal_w = 20
-        cal_h = 18
-        
-        # Корпус календаря
-        cal_grad = QLinearGradient(cal_x - cal_w/2, cal_y - cal_h/2, 
-                                    cal_x + cal_w/2, cal_y + cal_h/2)
-        cal_grad.setColorAt(0, C.BR_LIGHT)
-        cal_grad.setColorAt(0.5, C.BR_BASE)
-        cal_grad.setColorAt(1, C.BR_DARK)
-        
-        p.setBrush(QBrush(cal_grad))
-        p.setPen(QPen(C.BR_SHADOW, 1.5))
-        p.drawRoundedRect(QRectF(cal_x - cal_w/2, cal_y - cal_h/2, cal_w, cal_h), 2, 2)
-        
-        # Линии календаря
-        p.setPen(QPen(C.BR_DARK, 1))
-        p.drawLine(QPointF(cal_x - cal_w/2 + 3, cal_y - 3), 
-                   QPointF(cal_x + cal_w/2 - 3, cal_y - 3))
-        p.drawLine(QPointF(cal_x, cal_y - cal_h/2 + 2), 
-                   QPointF(cal_x, cal_y + cal_h/2 - 2))
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ДАТА (Внизу слева)
-        # ═══════════════════════════════════════════════════════════════
-        date_str = self._current_time.strftime("%d.%m.%Y")
-        
-        p.setFont(QFont("Courier New", 13, QFont.Weight.Bold))
-        p.setPen(QPen(C.LED_BLUE.lighter(120), 1.5))
-        p.drawText(QRectF(cal_x + 15, 30, w - cal_x - 30, 20), 
-                   Qt.AlignmentFlag.AlignCenter, date_str)
-        
-        # ═══════════════════════════════════════════════════════════════
-        # ВРЕМЯ (Внизу справа)
-        # ═══════════════════════════════════════════════════════════════
-        time_str = self._current_time.strftime("%H:%M:%S")
-        
-        p.setFont(QFont("Courier New", 16, QFont.Weight.Bold))
-        p.setPen(QPen(C.LED_GREEN.lighter(120), 1.5))
-        p.drawText(QRectF(cal_x + 15, 50, w - cal_x - 30, 20), 
-                   Qt.AlignmentFlag.AlignCenter, time_str)
-        
-        p.end()
+        if not p.isActive():
+            return
+        try:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w, h = float(self.width()), float(self.height())
+            clock_col = QColor("#ffbe3b")
+
+            draw_steampunk_instrument_panel(p, w, h, "ХРОНОМЕТР", accent=C.BR_SHINE)
+
+            # Мигающий изумрудный глазок живого хода хронометра
+            pulse_on = (self._current_time.second % 2) == 0
+            draw_pilot_lamp(p, 21.0, 40.0, 4.0, C.LED_TEAL, lit=pulse_on)
+
+            # Большое окно 7-сегментных цифровых часов HH:MM:SS
+            clock_rect = QRectF(33.0, 22.5, max(90.0, w - 47.0), 34.0)
+            draw_digital_window(p, clock_rect, accent=clock_col)
+            time_str = self._current_time.strftime("%H:%M:%S")
+            draw_seven_segment_string(
+                p,
+                clock_rect,
+                time_str,
+                clock_col,
+                colon_bright=pulse_on,
+            )
+            draw_glass_sheen(p, clock_rect)
+
+            # Нижняя барабанная планка даты
+            cal_rect = QRectF(clock_rect.left(), 59.5, clock_rect.width(), 14.5)
+            self._draw_drum_calendar(p, cal_rect)
+        finally:
+            if p.isActive():
+                p.end()

@@ -17,8 +17,7 @@
 import sys
 import logging
 from pathlib import Path
-from typing import Optional, Callable
-from PyQt6.QtCore import pyqtSignal
+from typing import Optional
 
 from loguru import logger
 
@@ -49,7 +48,9 @@ class InterceptHandler(logging.Handler):
 # ──────────────────────────────────────────────────────────────
 def _get_log_dir() -> Path:
     """Возвращает директорию для логов (создаёт при необходимости)."""
-    log_dir = Path(__file__).resolve().parent.parent.parent.parent / "logs"
+    from src.shared.utils.path_utils import get_app_data_dir
+    base = get_app_data_dir(Path(__file__).resolve().parent.parent.parent.parent)
+    log_dir = base / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     return log_dir
 
@@ -94,13 +95,14 @@ def setup_logging(
         enqueue=True,  # Потокобезопасная очередь
     )
 
-    # ── Stderr handler (только WARNING+) ──
-    logger.add(
-        sys.stderr,
-        level=stderr_level,
-        format="{time:HH:mm:ss} | {level: <8} | {message}",
-        colorize=True,
-    )
+    # ── Stderr handler (только при наличии консоли, защита от pythonw.exe / --noconsole) ──
+    if sys.stderr is not None:
+        logger.add(
+            sys.stderr,
+            level=stderr_level,
+            format="{time:HH:mm:ss} | {level: <8} | {message}",
+            colorize=True,
+        )
 
     # ── Перехват стандартного logging ──
     logging.basicConfig(

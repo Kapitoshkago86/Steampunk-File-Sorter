@@ -20,6 +20,7 @@
 import sqlite3
 import hashlib
 import logging
+import threading
 import time
 from pathlib import Path
 from datetime import datetime
@@ -75,6 +76,7 @@ class ScanCache:
         """
         cache_dir.mkdir(parents=True, exist_ok=True)
         self._db_path = cache_dir / "scan_cache.db"
+        self._db_lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
         self._connect()
         self._init_schema()
@@ -114,12 +116,15 @@ class ScanCache:
         Returns:
             Словарь {category, subcategory, date_taken} или None
         """
-        cursor = self._conn.execute(
-            "SELECT category, subcategory, date_taken FROM file_cache "
-            "WHERE path=? AND mtime=? AND size=?",
-            (str(path), mtime, size)
-        )
-        row = cursor.fetchone()
+        with self._db_lock:
+            if not self._conn:
+                return None
+            cursor = self._conn.execute(
+                "SELECT category, subcategory, date_taken FROM file_cache "
+                "WHERE path=? AND mtime=? AND size=?",
+                (str(path), mtime, size)
+            )
+            row = cursor.fetchone()
 
         if row:
             return {
@@ -130,7 +135,8 @@ class ScanCache:
         return None
 
     def put_cached(self, path: Path, mtime: float, size: int,
-                   category: str, subcategory: str, date_taken: Optional[str] = None):
+                   category: str, subcategory: str, date_taken: Optional[str] = None,
+                   commit: bool = True):
         """
         Сохраняет данные файла в кэш.
 
@@ -141,15 +147,21 @@ class ScanCache:
             category: Категория файла
             subcategory: Подкатегория
             date_taken: Дата съёмки (для медиа) в ISO формате
+            commit: Фиксировать ли транзакцию немедленно
         """
         scan_time = time.time()
 
-        self._conn.execute(
-            "INSERT OR REPLACE INTO file_cache "
-            "(path, mtime, size, category, subcategory, date_taken, scan_time) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (str(path), mtime, size, category, subcategory, date_taken, scan_time)
-        )
+        with self._db_lock:
+            if not self._conn:
+                return
+            self._conn.execute(
+                "INSERT OR REPLACE INTO file_cache "
+                "(path, mtime, size, category, subcategory, date_taken, scan_time) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (str(path), mtime, size, category, subcategory, date_taken, scan_time)
+            )
+            if commit:
+                self._conn.commit()
 
     def bulk_insert(self, records: List[Tuple[str, float, int, str, str, Optional[str]]]):
         """
@@ -164,13 +176,16 @@ class ScanCache:
         scan_time = time.time()
         data = [(*rec, scan_time) for rec in records]
 
-        self._conn.executemany(
-            "INSERT OR REPLACE INTO file_cache "
-            "(path, mtime, size, category, subcategory, date_taken, scan_time) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            data
-        )
-        self._conn.commit()
+        with self._db_lock:
+            if not self._conn:
+                return
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO file_cache "
+                "(path, mtime, size, category, subcategory, date_taken, scan_time) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                data
+            )
+            self._conn.commit()
 
     def invalidate_stale(self, current_paths: set):
         """
@@ -179,24 +194,28 @@ class ScanCache:
         Args:
             current_paths: Множество текущих путей файлов (строки)
         """
-        if not current_paths:
-            return
-
-        # SQLite имеет ограничение на количество параметров (999 по умолчанию)
-        # Разбиваем на пачки
         batch_size = 500
-        paths_list = list(current_paths)
+        with self._db_lock:
+            if not self._conn:
+                return
+            if not current_paths:
+                self._conn.execute("DELETE FROM file_cache")
+                self._conn.commit()
+                logger.debug("Кэш полностью очищен (папка пуста)")
+                return
+            existing_paths = {row[0] for row in self._conn.execute("SELECT path FROM file_cache")}
+            stale_paths = list(existing_paths - current_paths)
+            for i in range(0, len(stale_paths), batch_size):
+                batch = stale_paths[i:i + batch_size]
+                placeholders = ','.join('?' * len(batch))
+                self._conn.execute(
+                    f"DELETE FROM file_cache WHERE path IN ({placeholders})",
+                    batch
+                )
 
-        for i in range(0, len(paths_list), batch_size):
-            batch = paths_list[i:i + batch_size]
-            placeholders = ','.join('?' * len(batch))
-            self._conn.execute(
-                f"DELETE FROM file_cache WHERE path NOT IN ({placeholders})",
-                batch
-            )
-
-        self._conn.commit()
-        logger.debug(f"Инвалидировано устаревших записей из кэша")
+            if stale_paths:
+                self._conn.commit()
+        logger.debug("Инвалидировано устаревших записей из кэша")
 
     def get_stats(self) -> Dict[str, Any]:
         """
@@ -205,10 +224,13 @@ class ScanCache:
         Returns:
             Словарь {total_files, oldest_scan, newest_scan, db_size_mb}
         """
-        cursor = self._conn.execute(
-            "SELECT COUNT(*), MIN(scan_time), MAX(scan_time) FROM file_cache"
-        )
-        row = cursor.fetchone()
+        with self._db_lock:
+            if not self._conn:
+                return {'total_files': 0, 'oldest_scan': None, 'newest_scan': None, 'db_size_mb': 0}
+            cursor = self._conn.execute(
+                "SELECT COUNT(*), MIN(scan_time), MAX(scan_time) FROM file_cache"
+            )
+            row = cursor.fetchone()
 
         db_size = self._db_path.stat().st_size / (1024 * 1024) if self._db_path.exists() else 0
 
@@ -221,21 +243,29 @@ class ScanCache:
 
     def clear(self):
         """Полностью очищает кэш."""
-        self._conn.execute("DELETE FROM file_cache")
-        self._conn.commit()
-        # VACUUM для уменьшения размера файла
-        self._conn.execute("VACUUM")
+        with self._db_lock:
+            if not self._conn:
+                return
+            self._conn.execute("DELETE FROM file_cache")
+            self._conn.commit()
+            # VACUUM для уменьшения размера файла
+            self._conn.execute("VACUUM")
         logger.info("Кэш сканирования очищен")
 
     def close(self):
         """Закрывает соединение с базой данных."""
-        if self._conn:
-            self._conn.close()
-            self._conn = None
+        with self._db_lock:
+            if self._conn:
+                self._conn.close()
+                self._conn = None
 
     def __del__(self):
         """Гарантирует закрытие соединения."""
-        self.close()
+        if hasattr(self, "_db_lock"):
+            try:
+                self.close()
+            except Exception:
+                pass
 
 
 class ScanCacheManager:
@@ -262,8 +292,10 @@ class ScanCacheManager:
         self._lock = threading.Lock()  # Thread-safe доступ к _caches
 
     def _get_cache_key(self, source_path: Path) -> str:
-        """Создаёт уникальный ключ для папки (хэш пути)."""
-        return hashlib.md5(str(source_path.resolve()).encode()).hexdigest()[:12]
+        """Создаёт уникальный ключ для папки (нормализованный регистр пути)."""
+        import os
+        norm = os.path.normcase(str(source_path.resolve(strict=False)))
+        return hashlib.md5(norm.encode()).hexdigest()[:12]
 
     def get_cache(self, source_path: Path) -> ScanCache:
         """
@@ -296,21 +328,45 @@ class ScanCacheManager:
             return self._caches[key]
 
     def clear_cache(self, source_path: Path):
-        """Очищает кэш для указанной папки."""
+        """Очищает кэш для указанной папки (включая вытесненные из памяти БД на диске)."""
+        import shutil
         key = self._get_cache_key(source_path)
-        if key in self._caches:
-            self._caches[key].clear()
-            del self._caches[key]
+        with self._lock:
+            if key in self._caches:
+                self._caches[key].clear()
+                self._caches[key].close()
+                del self._caches[key]
+            cache_dir = self._cache_root / key
+            if cache_dir.exists():
+                shutil.rmtree(cache_dir, ignore_errors=True)
+
+    def close_all(self) -> None:
+        """Закрывает все открытые SQLite-соединения кэшей (при завершении приложения)."""
+        with self._lock:
+            for cache in self._caches.values():
+                try:
+                    cache.close()
+                except Exception:
+                    pass
+            self._caches.clear()
 
     def clear_all(self):
-        """Очищает все кэши."""
-        for cache in self._caches.values():
-            cache.clear()
-        self._caches.clear()
+        """Очищает все кэши (открытые и сохраненные на диске)."""
+        import shutil
+        with self._lock:
+            for cache in self._caches.values():
+                cache.clear()
+                cache.close()
+            self._caches.clear()
+            if self._cache_root.exists():
+                for child in self._cache_root.iterdir():
+                    if child.is_dir():
+                        shutil.rmtree(child, ignore_errors=True)
 
     def get_all_stats(self) -> Dict[str, Dict[str, Any]]:
         """Возвращает статистику всех кэшей."""
-        return {
-            key: cache.get_stats()
-            for key, cache in self._caches.items()
-        }
+        with self._lock:
+            return {
+                key: cache.get_stats()
+                for key, cache in self._caches.items()
+            }

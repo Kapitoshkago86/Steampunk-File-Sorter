@@ -7,15 +7,13 @@
 Зависимости: psutil, cpuinfo, GPUtil, pynvml, pyopencl, wmi (Windows), ctypes, platform
 """
 
-import sys
-import os
 import time
 import re
 import platform
 import socket
-from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Dict, Any, Optional, List, Tuple, Callable
+import threading
+from pathlib import Path
+from typing import Dict, Any, List, Tuple, Callable
 
 try:
     from loguru import logger
@@ -48,9 +46,30 @@ except ImportError:
 
 # Windows API
 if platform.system() == 'Windows':
+    import contextlib
     import ctypes
-    from ctypes import wintypes
     kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+
+    @contextlib.contextmanager
+    def _worker_com_context():
+        """Инициализирует COM только в рабочих потоках (никогда в главном Qt-потоке)."""
+        need_uninit = False
+        if threading.current_thread() is not threading.main_thread():
+            try:
+                import pythoncom
+                pythoncom.CoInitialize()
+                need_uninit = True
+            except Exception:
+                pass
+        try:
+            yield
+        finally:
+            if need_uninit:
+                try:
+                    import pythoncom
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
 
     def get_volume_label(drive_root: str) -> str:
         drive_root = drive_root.rstrip('\\') + '\\'
@@ -69,19 +88,23 @@ if platform.system() == 'Windows':
         return ""
 
     def get_disk_model_serial(drive_letter: str) -> Tuple[str, str, str, bool]:
+        c = None
         try:
             import wmi
-            c = wmi.WMI()
-            drive_letter = drive_letter.rstrip(':')
-            for disk in c.Win32_DiskDrive():
-                for partition in disk.associators("Win32_DiskDriveToDiskPartition"):
-                    for logical in partition.associators("Win32_LogicalDiskToPartition"):
-                        if logical.DeviceID == drive_letter + ':':
-                            model = disk.Model or ""
-                            serial = disk.SerialNumber or ""
-                            interface = disk.InterfaceType or ""
-                            is_ssd = 'SSD' in model.upper() or 'NVMe' in interface.upper()
-                            return model, serial, interface, is_ssd
+            with _worker_com_context():
+                c = wmi.WMI()
+                drive_letter = drive_letter.rstrip(':')
+                for disk in c.Win32_DiskDrive():
+                    for partition in disk.associators("Win32_DiskDriveToDiskPartition"):
+                        for logical in partition.associators("Win32_LogicalDiskToPartition"):
+                            if logical.DeviceID == drive_letter + ':':
+                                model = disk.Model or ""
+                                serial = disk.SerialNumber or ""
+                                interface = disk.InterfaceType or ""
+                                is_ssd = 'SSD' in model.upper() or 'NVME' in interface.upper()
+                                c = None
+                                return model, serial, interface, is_ssd
+                c = None
         except Exception as e:
             logger.debug(f"WMI disk info error for {drive_letter}: {e}")
         return "", "", "", False
@@ -101,24 +124,28 @@ class TimedCache:
     def __init__(self, ttl_seconds: int = 5):
         self._cache: Dict[str, Any] = {}
         self._timestamps: Dict[str, float] = {}
+        self._lock = threading.Lock()
         self.ttl = ttl_seconds
 
     def get(self, key: str, fetcher: Callable[[], Any]) -> Any:
         now = time.time()
-        if key in self._cache and now - self._timestamps[key] < self.ttl:
-            return self._cache[key]
+        with self._lock:
+            if key in self._cache and now - self._timestamps[key] < self.ttl:
+                return self._cache[key]
         value = fetcher()
-        self._cache[key] = value
-        self._timestamps[key] = now
+        with self._lock:
+            self._cache[key] = value
+            self._timestamps[key] = time.time()
         return value
 
     def invalidate(self, key: str = None):
-        if key:
-            self._cache.pop(key, None)
-            self._timestamps.pop(key, None)
-        else:
-            self._cache.clear()
-            self._timestamps.clear()
+        with self._lock:
+            if key:
+                self._cache.pop(key, None)
+                self._timestamps.pop(key, None)
+            else:
+                self._cache.clear()
+                self._timestamps.clear()
 
 _hw_cache = TimedCache(ttl_seconds=5)
 
@@ -168,8 +195,8 @@ class CPUCollector(BaseCollector):
     def _collect(cls) -> Tuple[str, str, int, int, int, int, int, float, int]:
         cpu_model = "Неизвестно"
         cpu_arch = ""
-        phys_cores = safe_call(psutil.cpu_count, default=0, logical=False)
-        log_cores = safe_call(psutil.cpu_count, default=0, logical=True)
+        phys_cores = int(safe_call(psutil.cpu_count, default=0, logical=False) or 0)
+        log_cores = int(safe_call(psutil.cpu_count, default=0, logical=True) or 0)
         base_freq = 0
         max_freq = 0
         cache_l3 = 0
@@ -195,9 +222,8 @@ class CPUCollector(BaseCollector):
         if cpu_model == "Неизвестно" and platform.system() == 'Windows':
             try:
                 import winreg
-                key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
-                cpu_model = winreg.QueryValueEx(key, "ProcessorNameString")[0]
-                winreg.CloseKey(key)
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                    cpu_model = winreg.QueryValueEx(key, "ProcessorNameString")[0]
             except Exception as e:
                 logger.debug(f"Registry CPU error: {e}")
 
@@ -238,8 +264,19 @@ class RAMCollector(BaseCollector):
         freq = 0
 
         if platform.system() == 'Windows':
+            com_init = False
+            w = None
+            memory_modules = None
+            first = None
             try:
                 import wmi
+                if threading.current_thread() is not threading.main_thread():
+                    try:
+                        import pythoncom
+                        pythoncom.CoInitialize()
+                        com_init = True
+                    except ImportError:
+                        pass
                 w = wmi.WMI()
                 memory_modules = list(w.Win32_PhysicalMemory())
                 if memory_modules:
@@ -256,10 +293,22 @@ class RAMCollector(BaseCollector):
                         freq = int(speed)
             except Exception as e:
                 logger.debug(f"WMI RAM error: {e}")
+            finally:
+                first = None
+                memory_modules = None
+                w = None
+                if com_init:
+                    try:
+                        pythoncom.CoUninitialize()
+                    except Exception:
+                        pass
 
         recommended_buffer_mb = min(1024, max(64, int(avail_gb * 1024 * 0.1)))
 
         return (total_gb, ram_type, freq, avail_gb, used_gb, used_percent, recommended_buffer_mb)
+
+_NVML_LOCK = threading.Lock()
+
 
 class GPUCollector(BaseCollector):
     @classmethod
@@ -268,32 +317,33 @@ class GPUCollector(BaseCollector):
 
         if PYNVML_AVAILABLE:
             try:
-                pynvml.nvmlInit()
-                try:
-                    device_count = pynvml.nvmlDeviceGetCount()
-                    if device_count > 0:
-                        handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-                        name = pynvml.nvmlDeviceGetName(handle)
-                        if isinstance(name, bytes):
-                            name = name.decode()
-                        gpu.model = name
-                        mem_info = pynvml.nvmlDeviceGetMemoryInfo(handle)
-                        gpu.memory_gb = round(mem_info.total / (1024 ** 3), 1)
-                        try:
-                            cuda_ver = pynvml.nvmlSystemGetCudaDriverVersion()
-                            gpu.cuda_version = str(cuda_ver)
-                        except Exception as e:
-                            pass
-                        try:
-                            driver = pynvml.nvmlSystemGetDriverVersion()
-                            if isinstance(driver, bytes):
-                                driver = driver.decode()
-                            gpu.driver_version = driver
-                        except Exception as e:
-                            pass
-                        gpu.is_nvidia = True
-                finally:
-                    pynvml.nvmlShutdown()
+                with _NVML_LOCK:
+                    pynvml.nvmlInit()
+                    try:
+                        device_count = pynvml.nvmlDeviceGetCount()
+                        if device_count > 0:
+                            handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+                            name = pynvml.nvmlDeviceGetName(handle)
+                            if isinstance(name, bytes):
+                                name = name.decode()
+                            gpu.model = name
+                            mem_info = pynvml.nvmlDeviceGetMemoryInfo(handle)
+                            gpu.memory_gb = round(mem_info.total / (1024 ** 3), 1)
+                            try:
+                                cuda_ver = pynvml.nvmlSystemGetCudaDriverVersion()
+                                gpu.cuda_version = str(cuda_ver)
+                            except Exception:
+                                pass
+                            try:
+                                driver = pynvml.nvmlSystemGetDriverVersion()
+                                if isinstance(driver, bytes):
+                                    driver = driver.decode()
+                                gpu.driver_version = driver
+                            except Exception:
+                                pass
+                            gpu.is_nvidia = True
+                    finally:
+                        pynvml.nvmlShutdown()
             except Exception as e:
                 logger.debug(f"NVML error: {e}")
 
@@ -303,7 +353,7 @@ class GPUCollector(BaseCollector):
                 if gpus:
                     g = gpus[0]
                     gpu.model = g.name
-                    gpu.memory_gb = g.memoryTotal
+                    gpu.memory_gb = round(float(g.memoryTotal or 0.0) / 1024.0, 1)
                     gpu.driver_version = g.driver
                     if "NVIDIA" in g.name:
                         gpu.is_nvidia = True
@@ -318,10 +368,10 @@ class GPUCollector(BaseCollector):
             try:
                 platforms = cl.get_platforms()
                 gpu.opencl_available = len(platforms) > 0
-            except Exception as e:
+            except Exception:
                 pass
 
-        gpu.recommended_for_hashing = (gpu.is_nvidia and gpu.cuda_version) or gpu.opencl_available
+        gpu.recommended_for_hashing = bool((gpu.is_nvidia and gpu.cuda_version) or gpu.opencl_available)
         return gpu
 
 class DisksCollector(BaseCollector):
@@ -350,7 +400,12 @@ class DisksCollector(BaseCollector):
                 interface = ""
                 is_ssd = False
 
-            disk_type = cls._determine_disk_type(part.device, usage.total, is_ssd)
+            disk_type = cls._determine_disk_type(
+                part.device, usage.total, is_ssd,
+                model=model, interface=interface,
+                is_removable=('removable' in part.opts),
+                mountpoint=part.mountpoint,
+            )
 
             disk = DiskDetails(
                 drive=drive,
@@ -374,25 +429,35 @@ class DisksCollector(BaseCollector):
         return disks
 
     @classmethod
-    def _determine_disk_type(cls, device_path: str, total_bytes: int, is_ssd: bool) -> str:
-        if is_ssd:
-            device_lower = device_path.lower()
-            if 'nvme' in device_lower:
-                return "NVMe"
-            else:
-                return "SSD"
-        device_lower = device_path.lower()
-        total_gb = total_bytes // (1024 ** 3)
-        if 'nvme' in device_lower:
+    def _determine_disk_type(
+        cls,
+        device_path: str,
+        total_bytes: int,
+        is_ssd: bool,
+        model: str = "",
+        interface: str = "",
+        is_removable: bool = False,
+        mountpoint: str = "",
+    ) -> str:
+        combined = f"{device_path} {model} {interface}".lower()
+        if is_removable or 'usb' in combined:
+            return "USB"
+        if 'nvme' in combined:
             return "NVMe"
-        if 'ssd' in device_lower:
+        if is_ssd or 'ssd' in combined:
             return "SSD"
-        if 'hdd' in device_lower or 'harddisk' in device_lower:
+        if 'hdd' in combined or 'harddisk' in combined:
             return "HDD"
-        if total_gb > 1000:
-            return "HDD"
-        else:
-            return "SSD"
+        if mountpoint:
+            try:
+                from src.infrastructure.hardware.disk_detector import get_disk_detector, DiskType
+                detected = get_disk_detector().detect_disk_type(Path(mountpoint))
+                if detected != DiskType.UNKNOWN:
+                    return detected.value
+            except Exception:
+                pass
+        total_gb = total_bytes // (1024 ** 3)
+        return "HDD" if total_gb > 1000 else "SSD"
 
 class MotherboardCollector(BaseCollector):
     @classmethod
@@ -401,33 +466,39 @@ class MotherboardCollector(BaseCollector):
         if platform.system() == 'Windows':
             try:
                 import wmi
-                c = wmi.WMI()
-                for board in c.Win32_BaseBoard():
-                    mb.manufacturer = board.Manufacturer or "Неизвестно"
-                    mb.model = board.Product or "Неизвестно"
-                    mb.version = board.Version or ""
-                    mb.serial = board.SerialNumber or ""
-                    break
-                for bios in c.Win32_BIOS():
-                    mb.bios_vendor = bios.Manufacturer or ""
-                    mb.bios_version = bios.SMBIOSBIOSVersion or ""
-                    mb.bios_date = bios.ReleaseDate or ""
-                    break
+                with _worker_com_context():
+                    c = wmi.WMI()
+                    for board in c.Win32_BaseBoard():
+                        mb.manufacturer = board.Manufacturer or "Неизвестно"
+                        mb.model = board.Product or "Неизвестно"
+                        mb.version = board.Version or ""
+                        mb.serial = board.SerialNumber or ""
+                        break
+                    for bios in c.Win32_BIOS():
+                        mb.bios_vendor = bios.Manufacturer or ""
+                        mb.bios_version = bios.SMBIOSBIOSVersion or ""
+                        mb.bios_date = bios.ReleaseDate or ""
+                        break
+                    c = None
             except Exception as e:
                 logger.debug(f"WMI motherboard error: {e}")
 
             if mb.manufacturer == "Неизвестно" or mb.model == "Неизвестно":
                 try:
                     import winreg
-                    key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS")
-                    mb.manufacturer = winreg.QueryValueEx(key, "BaseBoardManufacturer")[0]
-                    mb.model = winreg.QueryValueEx(key, "BaseBoardProduct")[0]
-                    mb.version = winreg.QueryValueEx(key, "BaseBoardVersion")[0]
-                    mb.serial = winreg.QueryValueEx(key, "BaseBoardSerialNumber")[0]
-                    mb.bios_vendor = winreg.QueryValueEx(key, "BIOSVendor")[0]
-                    mb.bios_version = winreg.QueryValueEx(key, "BIOSVersion")[0]
-                    mb.bios_date = winreg.QueryValueEx(key, "BIOSReleaseDate")[0]
-                    winreg.CloseKey(key)
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS") as key:
+                        def _reg_val(name: str, default: str = "") -> str:
+                            try:
+                                return str(winreg.QueryValueEx(key, name)[0])
+                            except OSError:
+                                return default
+                        mb.manufacturer = _reg_val("BaseBoardManufacturer", mb.manufacturer)
+                        mb.model = _reg_val("BaseBoardProduct", mb.model)
+                        mb.version = _reg_val("BaseBoardVersion", mb.version)
+                        mb.serial = _reg_val("BaseBoardSerialNumber", mb.serial)
+                        mb.bios_vendor = _reg_val("BIOSVendor", mb.bios_vendor)
+                        mb.bios_version = _reg_val("BIOSVersion", mb.bios_version)
+                        mb.bios_date = _reg_val("BIOSReleaseDate", mb.bios_date)
                 except Exception as e:
                     logger.debug(f"Registry motherboard error: {e}")
         return mb
@@ -459,15 +530,16 @@ class TemperatureCollector(BaseCollector):
     def _collect(cls) -> TemperatureInfo:
         temps = TemperatureInfo()
         if platform.system() == 'Windows':
-            error_msg = ""
             try:
                 import wmi
-                c = wmi.WMI(namespace="root\\wmi")
-                for ts in c.MSAcpi_ThermalZoneTemperature():
-                    temp_k = ts.CurrentTemperature / 10.0
-                    temp_c = temp_k - 273.15
-                    if temps.cpu is None:
-                        temps.cpu = round(temp_c, 1)
+                with _worker_com_context():
+                    c = wmi.WMI(namespace="root\\wmi")
+                    for ts in c.MSAcpi_ThermalZoneTemperature():
+                        temp_k = ts.CurrentTemperature / 10.0
+                        temp_c = temp_k - 273.15
+                        if temps.cpu is None:
+                            temps.cpu = round(temp_c, 1)
+                    c = None
             except Exception as e:
                 error_msg = str(e)
                 if "0x80041003" in error_msg or "Access is denied" in error_msg:
@@ -477,13 +549,14 @@ class TemperatureCollector(BaseCollector):
 
             if PYNVML_AVAILABLE:
                 try:
-                    pynvml.nvmlInit()
-                    try:
-                        handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-                        temp = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
-                        temps.gpu = float(temp)
-                    finally:
-                        pynvml.nvmlShutdown()
+                    with _NVML_LOCK:
+                        pynvml.nvmlInit()
+                        try:
+                            handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+                            temp = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
+                            temps.gpu = float(temp)
+                        finally:
+                            pynvml.nvmlShutdown()
                 except Exception as e:
                     logger.debug(f"NVML temperature: {type(e).__name__} (может быть нормально если нет GPU NVIDIA)")
         return temps
@@ -497,34 +570,34 @@ class OSCollector(BaseCollector):
         if platform.system() == 'Windows':
             try:
                 import winreg
-                key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
-                os_version = winreg.QueryValueEx(key, "ProductName")[0]
-                os_build = winreg.QueryValueEx(key, "CurrentBuild")[0]
-                winreg.CloseKey(key)
-            except Exception as e:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as key:
+                    os_version = winreg.QueryValueEx(key, "ProductName")[0]
+                    os_build = winreg.QueryValueEx(key, "CurrentBuild")[0]
+            except Exception:
                 win_ver = safe_call(platform.win32_ver, default=("", "", "", ""))
                 os_build = win_ver[1] if len(win_ver) > 1 else ''
         os_arch = platform.machine()
         os_lang = "Неизвестно"
         try:
             import locale
-            lang, _ = locale.getdefaultlocale()
+            lang, _ = locale.getlocale()
+            if not lang and hasattr(locale, 'getdefaultlocale'):
+                lang, _ = locale.getdefaultlocale()
             os_lang = lang if lang else "Неизвестно"
-        except Exception as e:
+        except Exception:
             pass
 
         os_theme = "Системная"
         if platform.system() == 'Windows':
             try:
                 import winreg
-                key = winreg.OpenKey(
+                with winreg.OpenKey(
                     winreg.HKEY_CURRENT_USER,
                     r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-                )
-                value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
-                winreg.CloseKey(key)
+                ) as key:
+                    value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
                 os_theme = "Светлая" if value == 1 else "Тёмная"
-            except Exception as e:
+            except Exception:
                 pass
 
         return (os_name, os_version, os_build, os_arch, os_lang, os_theme)
@@ -565,24 +638,74 @@ class HardwareCollector(HardwareInfoCollector):
             system_disk = hw_info.disks[0]
 
         disk_type = system_disk.type if system_disk else 'unknown'
-        if disk_type in ('NVMe', 'SSD'):
-            disk_threads = hw_info.cpu_recommended_threads
-        else:
-            disk_threads = 2
+        threads = hw_info.cpu_recommended_threads if hw_info.cpu_recommended_threads else 2
+        if disk_type not in ('NVMe', 'SSD'):
+            threads = min(threads, 2)
 
-        rec = {
-            'threads': min(hw_info.cpu_recommended_threads, disk_threads),
-            'buffer_size_kb': 64,
-            'hash_algorithm': 'xxhash' if disk_type in ['NVMe', 'SSD'] else 'sha256',
-            'use_gpu': hw_info.gpu.recommended_for_hashing,
-            'min_free_space_mb': 1000 if disk_type == 'HDD' else 500,
-            'recommended_mode': _get_mode_name(disk_type, hw_info.cpu_logical_cores),
-            'warnings': []
+        ram_total = float(getattr(hw_info, 'ram_total_gb', 0.0) or 0.0)
+        ram_avail = float(getattr(hw_info, 'ram_available_gb', 0.0) or 0.0)
+        cores = int(getattr(hw_info, 'cpu_logical_cores', 0) or 0)
+        use_gpu = bool(getattr(hw_info.gpu, 'recommended_for_hashing', False))
+
+        if disk_type == 'NVMe' and ram_total >= 16:
+            buffer_kb = 256
+        elif disk_type in ('NVMe', 'SSD') and ram_total >= 8:
+            buffer_kb = 128
+        else:
+            buffer_kb = 64
+
+        hash_algo = 'xxhash' if disk_type in ('NVMe', 'SSD') else 'sha256'
+        enable_cache = bool(ram_total >= 8 or ram_total == 0)
+        enable_animations = bool((cores >= 4 or cores == 0) and (ram_total >= 6 or ram_total == 0))
+        min_free_mb = 1000 if disk_type == 'HDD' else 500
+
+        cpu_pts = min(30, int(cores * 2.0)) if cores else 15
+        ram_pts = 25 if ram_total >= 32 else (20 if ram_total >= 16 else (12 if ram_total >= 8 else 6))
+        disk_pts = 25 if disk_type == 'NVMe' else (20 if disk_type == 'SSD' else (14 if disk_type == 'hybrid' else 8))
+        gpu_pts = 20 if use_gpu else (8 if getattr(hw_info.gpu, 'model', 'Не обнаружена') != 'Не обнаружена' else 0)
+        power_score = max(10, min(100, cpu_pts + ram_pts + disk_pts + gpu_pts))
+
+        if power_score >= 75:
+            tier, tier_title = 'turbo', 'ТУРБО-КОТЁЛ · МАКСИМАЛЬНАЯ ТЯГА'
+        elif power_score >= 50:
+            tier, tier_title = 'fast', 'ПАРОВОЙ ЭКСПРЕСС · УСКОРЕННЫЙ ХОД'
+        elif power_score >= 30:
+            tier, tier_title = 'balanced', 'МЕРНЫЙ ХОД · СБАЛАНСИРОВАННЫЙ'
+        else:
+            tier, tier_title = 'economy', 'БЕРЕЖНЫЙ ПАР · ЭКОНОМНЫЙ РЕЖИМ'
+
+        reasons = {
+            'thread_count': f"{threads} пот. (CPU: {cores or '?'} логич., диск: {disk_type})",
+            'io_buffer_size_kb': f"{buffer_kb} КБ под {disk_type} и ОЗУ {ram_total:.0f} ГБ",
+            'use_gpu': (
+                f"ВКЛ — {hw_info.gpu.model}" if use_gpu
+                else "ВЫКЛ — совместимый CUDA/OpenCL GPU не требуется"
+            ),
+            'hash_algorithm': "XXHASH — макс. скорость для SSD/NVMe" if hash_algo == 'xxhash' else "SHA256 — бережно для HDD",
+            'enable_cache': "ВКЛ — достаточно ОЗУ для перфокэша" if enable_cache else "ВЫКЛ — экономия ОЗУ (<8 ГБ)",
+            'enable_animations': "ВКЛ — запас CPU достаточен" if enable_animations else "ВЫКЛ — снижение нагрузки на слабый CPU",
+            'min_free_space_mb': f"{min_free_mb} МБ страхового запаса",
         }
 
-        if hw_info.ram_available_gb < 2:
+        rec = {
+            'threads': threads,
+            'buffer_size_kb': buffer_kb,
+            'hash_algorithm': hash_algo,
+            'use_gpu': use_gpu,
+            'enable_cache': enable_cache,
+            'enable_animations': enable_animations,
+            'min_free_space_mb': min_free_mb,
+            'power_score': power_score,
+            'performance_tier': tier,
+            'tier_title': tier_title,
+            'recommended_mode': _get_mode_name(disk_type, cores),
+            'reasons': reasons,
+            'warnings': [],
+        }
+
+        if 0 < ram_avail < 2:
             rec['warnings'].append("Мало свободной памяти (<2 ГБ) — возможны замедления")
-        if disk_type == 'HDD' and hw_info.cpu_logical_cores > 8:
+        if disk_type == 'HDD' and cores > 8:
             rec['warnings'].append("HDD не выиграет от большого количества потоков — ограничено 2 потоками")
         if system_disk and system_disk.used_percent > 90:
             rec['warnings'].append(f"Диск почти заполнен ({system_disk.used_percent:.0f}%) — риск нехватки места")
@@ -594,6 +717,22 @@ def collect_hardware_info(force_refresh: bool = False, run_speed_test: bool = Fa
 
 def recommend_settings(hw_info: HardwareInfo) -> Dict[str, Any]:
     return HardwareCollector.recommend_settings(hw_info)
+
+def build_recommended_expert_settings(
+    hw_info: HardwareInfo,
+    rec: Dict[str, Any] = None,
+) -> Dict[str, Any]:
+    """Преобразует аппаратные рекомендации в словарь ключей SettingsData."""
+    data = rec if isinstance(rec, dict) else recommend_settings(hw_info)
+    return {
+        "thread_count": int(data.get("threads", 2)),
+        "io_buffer_size_kb": int(data.get("buffer_size_kb", 64)),
+        "hash_algorithm": str(data.get("hash_algorithm", "xxhash")),
+        "use_gpu": bool(data.get("use_gpu", False)),
+        "enable_cache": bool(data.get("enable_cache", True)),
+        "enable_animations": bool(data.get("enable_animations", True)),
+        "min_free_space_mb": int(data.get("min_free_space_mb", 500)),
+    }
 
 def _get_mode_name(disk_type: str, core_count: int) -> str:
     mode_map = {

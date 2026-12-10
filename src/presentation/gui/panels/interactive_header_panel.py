@@ -31,6 +31,7 @@ class InteractiveHeaderPanel(HeaderPanel):
 
     expert_mode_requested = pyqtSignal()
     log_requested = pyqtSignal()
+    about_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -67,15 +68,16 @@ class InteractiveHeaderPanel(HeaderPanel):
             self._gears[1].clicked.connect(self.log_requested.emit)
             self._gears[4].clicked.connect(self.log_requested.emit)
 
-            # ── Маленькие шестерни → Декоративные ──
-            decor_tooltip = (
-                "⚙ ДЕКОРАТИВНЫЙ ЭЛЕМЕНТ\n\n"
-                "Эта шестерня вращается для создания\n"
-                "атмосферы работающего механизма.\n"
-                "Клик не выполняет действий."
+            # ── Маленькие шестерни → О программе и горячие клавиши ──
+            about_tooltip = (
+                "ℹ О ПРОГРАММЕ И СПРАВКА (F1)\n\n"
+                "Нажмите для просмотра версии,\n"
+                "автора и горячих клавиш."
             )
-            self._gears[2].setToolTip(decor_tooltip)
-            self._gears[3].setToolTip(decor_tooltip)
+            self._gears[2].setToolTip(about_tooltip)
+            self._gears[3].setToolTip(about_tooltip)
+            self._gears[2].clicked.connect(self.about_requested.emit)
+            self._gears[3].clicked.connect(self.about_requested.emit)
 
     def _collect_gears(self, layout):
         """Рекурсивно собирает все GearWidget из layout.

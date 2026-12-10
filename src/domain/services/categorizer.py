@@ -15,26 +15,30 @@
 import logging
 import json
 import threading
-from functools import lru_cache
 from pathlib import Path
 from datetime import datetime
-from typing import Tuple
+from typing import Any, Dict, Optional, Tuple
 from src.domain.interfaces.detector import Detector
 from src.domain.entities.file_item import FileItem
 from src.shared.constants.categories import (
     EXT_TO_CATEGORY,
     MIME_TO_CATEGORY,
+    MIME_PREFIX_FALLBACK,
     CATEGORIES,
     CATEGORY_OTHER,
-    SUBCATEGORY_MAPPING
+    SPECIAL_FILENAMES_TO_CATEGORY,
+    SUBCATEGORY_MAPPING,
+    parse_custom_extension_rules,
 )
+
+from src.shared.utils.path_utils import get_app_data_dir, split_extension
 
 logger = logging.getLogger(__name__)
 
 # ═══════════════════════════════════════════════════════════════
 # ОТЛАДОЧНОЕ ЛОГИРОВАНИЕ (Thread-Safe)
 # ═══════════════════════════════════════════════════════════════
-DEBUG_LOG_PATH = Path(__file__).resolve().parent.parent.parent.parent / "debug_categorization.json"
+DEBUG_LOG_PATH = get_app_data_dir(Path(__file__).resolve().parent.parent.parent.parent) / "logs" / "debug_categorization.json"
 
 # Thread-safe lock для защиты DEBUG_STATS при многопоточном сканировании
 _DEBUG_STATS_LOCK = threading.Lock()
@@ -63,7 +67,6 @@ def reset_debug_stats():
 
 def save_debug_stats():
     """Сохраняет отладочную статистику в JSON файл. Thread-safe."""
-    global DEBUG_STATS
     with _DEBUG_STATS_LOCK:
         DEBUG_STATS["end_time"] = datetime.now().isoformat()
 
@@ -101,6 +104,7 @@ def save_debug_stats():
 
     # Запись в файл вне lock'а (I/O операция)
     try:
+        DEBUG_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         with open(DEBUG_LOG_PATH, 'w', encoding='utf-8') as f:
             json.dump(stats_to_save, f, ensure_ascii=False, indent=2)
         logger.info(f"Отладочная статистика сохранена: {DEBUG_LOG_PATH}")
@@ -158,13 +162,30 @@ class Categorizer:
     - lru_cache для повторных расширений
     """
 
-    def __init__(self, detector: Detector):
+    def __init__(
+        self,
+        detector: Detector,
+        deep_signature_detection: bool = True,
+        custom_rules: Optional[Dict[str, str]] = None,
+    ):
         self._detector = detector
+        self._deep_signature_detection = deep_signature_detection
+        self._custom_rules: Dict[str, str] = {
+            k.lower().lstrip('.'): v for k, v in (custom_rules or {}).items()
+        }
 
         # ── Обратный индекс: расширение → (category, subcategory) ──
         # Строится один раз при инициализации, O(1) lookup вместо O(N) цикла
         self._ext_index: dict[str, Tuple[str, str]] = {}
         self._build_ext_index()
+
+    def update_settings(self, settings: Dict[str, Any]) -> None:
+        """Обновляет правила пользовательских расширений и флаг глубокого анализа."""
+        if "deep_signature_detection" in settings:
+            self._deep_signature_detection = bool(settings["deep_signature_detection"])
+        if "custom_extension_rules" in settings:
+            raw = settings.get("custom_extension_rules", "")
+            self._custom_rules = parse_custom_extension_rules(str(raw or ""))
 
     def _build_ext_index(self):
         """
@@ -196,10 +217,9 @@ class Categorizer:
         """Сбрасывает статистику. Вызывается явно перед сканированием."""
         reset_debug_stats()
 
-    @lru_cache(maxsize=32768)
     def _categorize_by_extension(self, ext: str) -> Tuple[str, str]:
         """
-        Кэшируемая категоризация по расширению.
+        Категоризация по расширению — O(1) lookup в обратном индексе.
 
         Args:
             ext: Расширение файла (без точки, в нижнем регистре) или "mime:тип"
@@ -207,54 +227,61 @@ class Categorizer:
         Returns:
             (category, subcategory)
         """
-        # Быстрый lookup в обратном индексе — O(1)
         if ext and ext in self._ext_index:
             return self._ext_index[ext]
 
-        # Fallback — не найдено
         return (CATEGORY_OTHER, "Прочее")
 
     def categorize(self, file_item: FileItem) -> Tuple[str, str]:
         """
-        Определяет категорию и подкатегорию файла.
-
-        Оптимизированная цепочка:
-        1. Обратный индекс ext→category — O(1), кэшируется lru_cache
-        2. MIME-детектор — только если расширение не найдено
-
-        Args:
-            file_item: Сущность файла для категоризации
-
-        Returns:
-            tuple[str, str]: (category, subcategory)
+        Определяет категорию и подкатегорию файла:
+        0. Пользовательские правила (custom_rules)
+        1. Известные файлы без расширения (Dockerfile, Makefile, README, ...)
+        2. Обратный индекс расширений (включая составные вроде tar.gz, fb2.zip)
+        3. Глубокий анализ MIME/сигнатур + префиксный фоллбэк (image/*, video/*, ...)
+        4. «Прочее»
         """
-        # Получаем расширение (без точки, в нижнем регистре)
-        ext = file_item.extension.lower().lstrip('.')
+        compound_ext = split_extension(file_item.name)[1].lower().lstrip('.')
+        ext = compound_ext or file_item.extension.lower().lstrip('.')
+        name_lower = file_item.name.lower()
 
-        # ═══════════════════════════════════════════════════════════════
-        # ПРИОРИТЕТ 1+2: Обратный индекс (O(1)) + lru_cache
-        # ═══════════════════════════════════════════════════════════════
+        # 0. Пользовательские правила имеют высший приоритет
+        if ext and ext in self._custom_rules:
+            cat = self._custom_rules[ext]
+            log_categorization(file_item, cat, ext)
+            return cat, "Пользовательские"
+
+        # 1. Именные файлы без расширения или с точкой в начале
+        if name_lower in SPECIAL_FILENAMES_TO_CATEGORY:
+            cat, sub = SPECIAL_FILENAMES_TO_CATEGORY[name_lower]
+            log_categorization(file_item, cat, name_lower)
+            return cat, sub
+
+        # 2. Обратный индекс по расширению (+ фоллбэк на последний суффикс для x.custom.pdf)
         if ext:
             category, subcategory = self._categorize_by_extension(ext)
+            if category == CATEGORY_OTHER and '.' in ext:
+                category, subcategory = self._categorize_by_extension(ext.rsplit('.', 1)[-1])
             if category != CATEGORY_OTHER:
-                # Логируем успешную категоризацию
                 log_categorization(file_item, category, ext)
                 return category, subcategory
 
-        # ═══════════════════════════════════════════════════════════════
-        # ПРИОРИТЕТ 3: MIME-тип (только если расширение не помогло)
-        # ═══════════════════════════════════════════════════════════════
-        mime = self._detector.detect(file_item.path)
-        if mime:
-            mime_key = f"mime:{mime}"
-            category, subcategory = self._categorize_by_extension(mime_key)
-            if category != CATEGORY_OTHER:
-                log_categorization(file_item, category, f"MIME:{mime}")
-                return category, subcategory
+        # 3. MIME / сигнатурный детектор
+        if self._deep_signature_detection and self._detector is not None:
+            mime = self._detector.detect(file_item.path)
+            if mime:
+                mime_clean = str(mime).split(';')[0].strip().lower()
+                category, subcategory = self._categorize_by_extension(f"mime:{mime_clean}")
+                if category == CATEGORY_OTHER:
+                    for prefix, target in MIME_PREFIX_FALLBACK.items():
+                        if mime_clean.startswith(prefix):
+                            category, subcategory = target
+                            break
+                if category != CATEGORY_OTHER:
+                    log_categorization(file_item, category, f"MIME:{mime_clean}")
+                    return category, subcategory
 
-        # ═══════════════════════════════════════════════════════════════
-        # ЕСЛИ НИЧЕГО НЕ ПОДОШЛО → Прочее
-        # ═══════════════════════════════════════════════════════════════
+        # 4. Если ничего не подошло → Прочее
         category = CATEGORY_OTHER
         subcategory = "Прочее"
         log_categorization(file_item, category, ext if ext else "БЕЗ_РАСШИРЕНИЯ")
