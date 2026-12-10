@@ -7,6 +7,8 @@
 Зависимости: psutil, cpuinfo, GPUtil, pynvml, pyopencl, wmi (Windows), ctypes, platform
 """
 
+import importlib.util
+import sys
 import time
 import re
 import platform
@@ -17,32 +19,23 @@ from typing import Dict, Any, List, Tuple, Callable
 
 try:
     from loguru import logger
-except ImportError:
+except Exception:
     import logging
     logger = logging.getLogger(__name__)
 
 import psutil
-try:
-    import cpuinfo
-except ImportError:
-    cpuinfo = None
 
-# GPU (опционально)
-try:
-    import GPUtil
-    GPUTIL_AVAILABLE = True
-except ImportError:
-    GPUTIL_AVAILABLE = False
-try:
-    import pynvml
-    PYNVML_AVAILABLE = True
-except ImportError:
-    PYNVML_AVAILABLE = False
-try:
-    import pyopencl as cl
-    PYOPENCL_AVAILABLE = True
-except ImportError:
-    PYOPENCL_AVAILABLE = False
+GPUTIL_AVAILABLE = importlib.util.find_spec("GPUtil") is not None
+PYNVML_AVAILABLE = importlib.util.find_spec("pynvml") is not None
+PYOPENCL_AVAILABLE = importlib.util.find_spec("pyopencl") is not None
+_CPUINFO_SPEC = importlib.util.find_spec("cpuinfo") is not None
+
+
+def _safe_import(name: str):
+    try:
+        return __import__(name)
+    except Exception:
+        return None
 
 # Windows API
 if platform.system() == 'Windows':
@@ -194,7 +187,7 @@ class CPUCollector(BaseCollector):
     @classmethod
     def _collect(cls) -> Tuple[str, str, int, int, int, int, int, float, int]:
         cpu_model = "Неизвестно"
-        cpu_arch = ""
+        cpu_arch = platform.machine() or ""
         phys_cores = int(safe_call(psutil.cpu_count, default=0, logical=False) or 0)
         log_cores = int(safe_call(psutil.cpu_count, default=0, logical=True) or 0)
         base_freq = 0
@@ -202,38 +195,48 @@ class CPUCollector(BaseCollector):
         cache_l3 = 0
         used_percent = safe_call(psutil.cpu_percent, default=0.0, interval=0.1)
 
-        if cpuinfo:
-            try:
-                ci = cpuinfo.get_cpu_info()
-                cpu_model = ci.get('brand_raw', 'Неизвестно')
-                cpu_arch = ci.get('arch', '')
-                hz = ci.get('hz_actual')
-                if isinstance(hz, (list, tuple)) and len(hz) >= 2:
-                    base_freq = int(hz[0] / 1_000_000)
-                hz_max = ci.get('hz_advertised')
-                if isinstance(hz_max, (list, tuple)) and len(hz_max) >= 2:
-                    max_freq = int(hz_max[0] / 1_000_000)
-                l3_str = ci.get('l3_cache_size', '')
-                if l3_str:
-                    cache_l3 = _parse_cache_size(l3_str)
-            except Exception as e:
-                logger.debug(f"cpuinfo error: {e}")
-
-        if cpu_model == "Неизвестно" and platform.system() == 'Windows':
+        if platform.system() == 'Windows':
             try:
                 import winreg
                 with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
-                    cpu_model = winreg.QueryValueEx(key, "ProcessorNameString")[0]
+                    cpu_model = str(winreg.QueryValueEx(key, "ProcessorNameString")[0]).strip()
+                    try:
+                        mhz = int(winreg.QueryValueEx(key, "~MHz")[0])
+                        base_freq = mhz
+                    except OSError:
+                        pass
             except Exception as e:
                 logger.debug(f"Registry CPU error: {e}")
 
+        freq = safe_call(psutil.cpu_freq)
+        if freq:
+            if base_freq == 0 and freq.current:
+                base_freq = int(freq.current)
+            if getattr(freq, 'max', 0):
+                max_freq = int(freq.max)
+
+        # Никогда не вызываем cpuinfo в frozen PyInstaller EXE (он порождает дочерний процесс sys.executable!)
+        if cpu_model == "Неизвестно" and not getattr(sys, "frozen", False) and _CPUINFO_SPEC:
+            cpuinfo_mod = _safe_import("cpuinfo")
+            if cpuinfo_mod is not None:
+                try:
+                    ci = cpuinfo_mod.get_cpu_info()
+                    cpu_model = ci.get('brand_raw', 'Неизвестно')
+                    cpu_arch = ci.get('arch', cpu_arch)
+                    hz = ci.get('hz_actual')
+                    if isinstance(hz, (list, tuple)) and len(hz) >= 2:
+                        base_freq = int(hz[0] / 1_000_000)
+                    hz_max = ci.get('hz_advertised')
+                    if isinstance(hz_max, (list, tuple)) and len(hz_max) >= 2:
+                        max_freq = int(hz_max[0] / 1_000_000)
+                    l3_str = ci.get('l3_cache_size', '')
+                    if l3_str:
+                        cache_l3 = _parse_cache_size(l3_str)
+                except Exception as e:
+                    logger.debug(f"cpuinfo error: {e}")
+
         if cpu_model == "Неизвестно":
             cpu_model = platform.processor() or "Неизвестно"
-
-        if base_freq == 0:
-            freq = safe_call(psutil.cpu_freq)
-            if freq:
-                base_freq = int(freq.current)
 
         recommended_threads = min(max(2, int(log_cores * 0.8) if log_cores else 2), 16)
 
@@ -316,61 +319,59 @@ class GPUCollector(BaseCollector):
         gpu = GPUInfo()
 
         if PYNVML_AVAILABLE:
-            try:
-                with _NVML_LOCK:
-                    pynvml.nvmlInit()
-                    try:
-                        device_count = pynvml.nvmlDeviceGetCount()
-                        if device_count > 0:
-                            handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-                            name = pynvml.nvmlDeviceGetName(handle)
-                            if isinstance(name, bytes):
-                                name = name.decode()
-                            gpu.model = name
-                            mem_info = pynvml.nvmlDeviceGetMemoryInfo(handle)
-                            gpu.memory_gb = round(mem_info.total / (1024 ** 3), 1)
-                            try:
-                                cuda_ver = pynvml.nvmlSystemGetCudaDriverVersion()
-                                gpu.cuda_version = str(cuda_ver)
-                            except Exception:
-                                pass
-                            try:
-                                driver = pynvml.nvmlSystemGetDriverVersion()
-                                if isinstance(driver, bytes):
-                                    driver = driver.decode()
-                                gpu.driver_version = driver
-                            except Exception:
-                                pass
-                            gpu.is_nvidia = True
-                    finally:
-                        pynvml.nvmlShutdown()
-            except Exception as e:
-                logger.debug(f"NVML error: {e}")
+            pynvml_mod = _safe_import("pynvml")
+            if pynvml_mod is not None:
+                try:
+                    with _NVML_LOCK:
+                        pynvml_mod.nvmlInit()
+                        try:
+                            device_count = pynvml_mod.nvmlDeviceGetCount()
+                            if device_count > 0:
+                                handle = pynvml_mod.nvmlDeviceGetHandleByIndex(0)
+                                name = pynvml_mod.nvmlDeviceGetName(handle)
+                                if isinstance(name, bytes):
+                                    name = name.decode()
+                                gpu.model = name
+                                mem_info = pynvml_mod.nvmlDeviceGetMemoryInfo(handle)
+                                gpu.memory_gb = round(mem_info.total / (1024 ** 3), 1)
+                                try:
+                                    cuda_ver = pynvml_mod.nvmlSystemGetCudaDriverVersion()
+                                    gpu.cuda_version = str(cuda_ver)
+                                except Exception:
+                                    pass
+                                try:
+                                    driver = pynvml_mod.nvmlSystemGetDriverVersion()
+                                    if isinstance(driver, bytes):
+                                        driver = driver.decode()
+                                    gpu.driver_version = driver
+                                except Exception:
+                                    pass
+                                gpu.is_nvidia = True
+                        finally:
+                            pynvml_mod.nvmlShutdown()
+                except Exception as e:
+                    logger.debug(f"NVML error: {e}")
 
         if gpu.model == "Не обнаружена" and GPUTIL_AVAILABLE:
-            try:
-                gpus = GPUtil.getGPUs()
-                if gpus:
-                    g = gpus[0]
-                    gpu.model = g.name
-                    gpu.memory_gb = round(float(g.memoryTotal or 0.0) / 1024.0, 1)
-                    gpu.driver_version = g.driver
-                    if "NVIDIA" in g.name:
-                        gpu.is_nvidia = True
-                    elif "AMD" in g.name or "Radeon" in g.name:
-                        gpu.is_amd = True
-                    elif "Intel" in g.name:
-                        gpu.is_intel = True
-            except Exception as e:
-                logger.debug(f"GPUtil error: {e}")
+            gputil_mod = _safe_import("GPUtil")
+            if gputil_mod is not None:
+                try:
+                    gpus = gputil_mod.getGPUs()
+                    if gpus:
+                        g = gpus[0]
+                        gpu.model = g.name
+                        gpu.memory_gb = round(float(g.memoryTotal or 0.0) / 1024.0, 1)
+                        gpu.driver_version = g.driver
+                        if "NVIDIA" in g.name:
+                            gpu.is_nvidia = True
+                        elif "AMD" in g.name or "Radeon" in g.name:
+                            gpu.is_amd = True
+                        elif "Intel" in g.name:
+                            gpu.is_intel = True
+                except Exception as e:
+                    logger.debug(f"GPUtil error: {e}")
 
-        if PYOPENCL_AVAILABLE:
-            try:
-                platforms = cl.get_platforms()
-                gpu.opencl_available = len(platforms) > 0
-            except Exception:
-                pass
-
+        gpu.opencl_available = bool(PYOPENCL_AVAILABLE)
         gpu.recommended_for_hashing = bool((gpu.is_nvidia and gpu.cuda_version) or gpu.opencl_available)
         return gpu
 
@@ -548,17 +549,19 @@ class TemperatureCollector(BaseCollector):
                     logger.debug(f"WMI temperature: {type(e).__name__}: {e}")
 
             if PYNVML_AVAILABLE:
-                try:
-                    with _NVML_LOCK:
-                        pynvml.nvmlInit()
-                        try:
-                            handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-                            temp = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
-                            temps.gpu = float(temp)
-                        finally:
-                            pynvml.nvmlShutdown()
-                except Exception as e:
-                    logger.debug(f"NVML temperature: {type(e).__name__} (может быть нормально если нет GPU NVIDIA)")
+                pynvml_mod = _safe_import("pynvml")
+                if pynvml_mod is not None:
+                    try:
+                        with _NVML_LOCK:
+                            pynvml_mod.nvmlInit()
+                            try:
+                                handle = pynvml_mod.nvmlDeviceGetHandleByIndex(0)
+                                temp = pynvml_mod.nvmlDeviceGetTemperature(handle, pynvml_mod.NVML_TEMPERATURE_GPU)
+                                temps.gpu = float(temp)
+                            finally:
+                                pynvml_mod.nvmlShutdown()
+                    except Exception as e:
+                        logger.debug(f"NVML temperature: {type(e).__name__} (может быть нормально если нет GPU NVIDIA)")
         return temps
 
 class OSCollector(BaseCollector):

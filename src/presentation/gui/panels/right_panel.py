@@ -104,13 +104,13 @@ class _RightPanelHeader(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         if self._animations_enabled and not self._timer.isActive():
-            self._timer.start(40)
+            self._timer.start(120)
 
     def set_animations_enabled(self, enabled: bool) -> None:
         self._animations_enabled = bool(enabled)
         if self._animations_enabled:
             if self.isVisible() and not self._timer.isActive():
-                self._timer.start(40)
+                self._timer.start(120)
         else:
             if self._timer.isActive():
                 self._timer.stop()
@@ -123,7 +123,7 @@ class _RightPanelHeader(QWidget):
         self._timer.stop()
 
     def _tick(self):
-        self._angle = (self._angle + 1.0) % 360.0
+        self._angle = (self._angle + 3.0) % 360.0
         # Передаём угол вращения напрямую в GearWidget.set_angle
         self._g1.set_angle(self._angle)
         self._g2.set_angle(-self._angle * 1.44)

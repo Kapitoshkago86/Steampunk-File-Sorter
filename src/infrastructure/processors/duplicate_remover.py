@@ -24,21 +24,27 @@ logger = logging.getLogger(__name__)
 try:
     import xxhash
     XXHASH_AVAILABLE = True
-except ImportError:
+except Exception:
     XXHASH_AVAILABLE = False
 
 try:
     from send2trash import send2trash
     SEND2TRASH_AVAILABLE = True
-except ImportError:
+except Exception:
     SEND2TRASH_AVAILABLE = False
 
-try:
-    from src.infrastructure.processors.gpu_hasher import GPUHasher, OPENCL_AVAILABLE
-    GPU_HASHER_AVAILABLE = True
-except ImportError:
-    GPU_HASHER_AVAILABLE = False
-    OPENCL_AVAILABLE = False
+import importlib.util as _importlib_util
+GPU_HASHER_AVAILABLE = _importlib_util.find_spec("src.infrastructure.processors.gpu_hasher") is not None
+OPENCL_AVAILABLE = _importlib_util.find_spec("pyopencl") is not None
+
+
+def _create_gpu_hasher(chunk_size: int):
+    try:
+        from src.infrastructure.processors.gpu_hasher import GPUHasher
+        return GPUHasher(use_gpu=True, chunk_size=chunk_size)
+    except Exception as exc:
+        logger.warning(f"GPUHasher недоступен: {exc}")
+        return None
 
 
 @dataclass
@@ -74,7 +80,8 @@ class DuplicateRemoverImpl(DuplicateRemoverInterface):
         self.hash_algo: Optional[str] = None
         self.use_gpu = use_gpu
         self._max_workers = max_workers
-        self._gpu_hasher: Optional[GPUHasher] = None
+        self._gpu_hasher = None
+        self._gpu_init_attempted = False
         self._cancelled = False
         self._stats_lock = threading.Lock()
         self._deleted_log_path = (
@@ -84,15 +91,6 @@ class DuplicateRemoverImpl(DuplicateRemoverInterface):
 
         if not self.set_hash_algorithm(hash_algo):
             self.set_hash_algorithm('sha256')
-
-        if use_gpu and GPU_HASHER_AVAILABLE:
-            try:
-                self._gpu_hasher = GPUHasher(use_gpu=True, chunk_size=self._chunk_size)
-                if not self._gpu_hasher.is_gpu_available():
-                    logger.info("GPU недоступен, используется CPU")
-            except Exception as e:
-                logger.warning(f"Не удалось инициализировать GPU: {e}")
-                self._gpu_hasher = None
 
     def set_hash_algorithm(self, algo_name: str) -> bool:
         algo_name = algo_name.lower()
@@ -106,12 +104,22 @@ class DuplicateRemoverImpl(DuplicateRemoverInterface):
             return True
         return False
 
+    def _ensure_gpu_hasher(self):
+        """Лениво инициализирует GPUHasher только при реальной работе дедупликации."""
+        if not self.use_gpu or not GPU_HASHER_AVAILABLE:
+            return None
+        if self._gpu_hasher is None and not self._gpu_init_attempted:
+            self._gpu_init_attempted = True
+            self._gpu_hasher = _create_gpu_hasher(self._chunk_size)
+        return self._gpu_hasher
+
     def is_gpu_active(self) -> bool:
         return self.use_gpu and self._gpu_hasher is not None and self._gpu_hasher.is_gpu_available()
 
     def get_gpu_info(self) -> Optional[Dict[str, str]]:
-        if self._gpu_hasher:
-            return self._gpu_hasher.get_device_info()
+        gh = self._ensure_gpu_hasher()
+        if gh:
+            return gh.get_device_info()
         return None
 
     def _quick_hash(self, file_path: Path) -> Optional[Tuple[int, bytes]]:
@@ -137,8 +145,10 @@ class DuplicateRemoverImpl(DuplicateRemoverInterface):
             if size == 0 and self._treat_empty_as_unique:
                 return hashlib.sha256(str(file_path).encode()).hexdigest()
 
-            if self.use_gpu and self._gpu_hasher and self._gpu_hasher.is_gpu_available():
-                return self._gpu_hasher.hash_file(file_path, self.hash_algo or 'sha256')
+            if self.use_gpu:
+                gh = self._ensure_gpu_hasher()
+                if gh and gh.is_gpu_available():
+                    return gh.hash_file(file_path, self.hash_algo or 'sha256')
 
             hasher = self._hash_func()
             with open(ext_path, 'rb') as f:
@@ -391,13 +401,10 @@ class DuplicateRemoverImpl(DuplicateRemoverInterface):
             self._chunk_size = max(4, int(new_settings["io_buffer_size_kb"] or 64)) * 1024
         if "fast_compare_size" in new_settings:
             self._fast_compare_size = new_settings["fast_compare_size"]
-        if self.use_gpu and GPU_HASHER_AVAILABLE and self._gpu_hasher is None:
-            try:
-                self._gpu_hasher = GPUHasher(use_gpu=True, chunk_size=self._chunk_size)
-            except Exception as e:
-                logger.warning(f"Не удалось переинициализировать GPU: {e}")
-        elif not self.use_gpu and self._gpu_hasher is not None:
+        if not self.use_gpu and self._gpu_hasher is not None:
             self.cleanup()
+        if self.use_gpu:
+            self._gpu_init_attempted = False
 
     def cleanup(self) -> None:
         if self._gpu_hasher:

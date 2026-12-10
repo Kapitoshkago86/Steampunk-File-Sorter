@@ -7,31 +7,63 @@
            puremagic (опционально), logging
 """
 
+import importlib.util
 import mimetypes
 import threading
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 import logging
 
 from src.domain.interfaces.detector import Detector
 
 logger = logging.getLogger(__name__)
 
-try:
-    import magic
-    PYTHON_MAGIC_AVAILABLE = True
-except ImportError:
-    PYTHON_MAGIC_AVAILABLE = False
-try:
-    import filetype
-    FILETYPE_AVAILABLE = True
-except ImportError:
-    FILETYPE_AVAILABLE = False
-try:
-    import puremagic
-    PUREMAGIC_AVAILABLE = True
-except ImportError:
-    PUREMAGIC_AVAILABLE = False
+PYTHON_MAGIC_AVAILABLE = importlib.util.find_spec("magic") is not None
+FILETYPE_AVAILABLE = importlib.util.find_spec("filetype") is not None
+PUREMAGIC_AVAILABLE = importlib.util.find_spec("puremagic") is not None
+
+_magic_mod: Any = None
+_magic_loaded = False
+_filetype_mod: Any = None
+_filetype_loaded = False
+_puremagic_mod: Any = None
+_puremagic_loaded = False
+
+
+def _get_magic():
+    global _magic_mod, _magic_loaded
+    if not _magic_loaded:
+        _magic_loaded = True
+        try:
+            import magic
+            _magic_mod = magic
+        except Exception as exc:
+            logger.debug("python-magic недоступен: %s", exc)
+    return _magic_mod
+
+
+def _get_filetype():
+    global _filetype_mod, _filetype_loaded
+    if not _filetype_loaded:
+        _filetype_loaded = True
+        try:
+            import filetype
+            _filetype_mod = filetype
+        except Exception as exc:
+            logger.debug("filetype недоступен: %s", exc)
+    return _filetype_mod
+
+
+def _get_puremagic():
+    global _puremagic_mod, _puremagic_loaded
+    if not _puremagic_loaded:
+        _puremagic_loaded = True
+        try:
+            import puremagic
+            _puremagic_mod = puremagic
+        except Exception as exc:
+            logger.debug("puremagic недоступен: %s", exc)
+    return _puremagic_mod
 
 _PHOTO_VIDEO_MIME_TYPES = {
     'image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/tiff', 'image/webp',
@@ -103,30 +135,35 @@ class MimeDetector(Detector):
 
     def _uncached_get_mime(self, file_path: Path) -> Optional[str]:
         long_path_str = str(ensure_max_path(file_path))
-        # Python magic
         if PYTHON_MAGIC_AVAILABLE:
-            try:
-                mime = magic.from_file(long_path_str, mime=True)
-                if mime and mime != 'application/octet-stream':
-                    return mime.lower()
-            except Exception:
-                pass
+            magic_mod = _get_magic()
+            if magic_mod is not None:
+                try:
+                    mime = magic_mod.from_file(long_path_str, mime=True)
+                    if mime and mime != 'application/octet-stream':
+                        return mime.lower()
+                except Exception:
+                    pass
 
         if FILETYPE_AVAILABLE:
-            try:
-                kind = filetype.guess(long_path_str)
-                if kind:
-                    return kind.mime.lower()
-            except Exception:
-                pass
+            ft_mod = _get_filetype()
+            if ft_mod is not None:
+                try:
+                    kind = ft_mod.guess(long_path_str)
+                    if kind:
+                        return kind.mime.lower()
+                except Exception:
+                    pass
 
         if PUREMAGIC_AVAILABLE:
-            try:
-                matches = puremagic.magic_file(long_path_str)
-                if matches and matches[0].mime_type:
-                    return matches[0].mime_type.lower()
-            except Exception:
-                pass
+            pm_mod = _get_puremagic()
+            if pm_mod is not None:
+                try:
+                    matches = pm_mod.magic_file(long_path_str)
+                    if matches and matches[0].mime_type:
+                        return matches[0].mime_type.lower()
+                except Exception:
+                    pass
 
         if self.allow_extension_fallback:
             mime, _ = mimetypes.guess_type(str(file_path))

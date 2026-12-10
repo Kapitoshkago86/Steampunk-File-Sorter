@@ -110,7 +110,7 @@ class EdisonLamp(QWidget):
         )
         if needs_anim and self.isVisible():
             if not self._timer.isActive():
-                self._timer.start(80)
+                self._timer.start(140)
         elif not needs_anim:
             self._timer.stop()
 

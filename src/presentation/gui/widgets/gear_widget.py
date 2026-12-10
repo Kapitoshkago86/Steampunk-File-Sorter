@@ -68,6 +68,10 @@ class GearWidget(QWidget):
 
         self._is_pressed = False
         self._is_hovered = False
+        self._interval_ms = 100
+        self._cached_sz = -1.0
+        self._cached_wheel_path: Optional[QPainterPath] = None
+        self._cached_holes_path: Optional[QPainterPath] = None
 
         self.setFixedSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -86,9 +90,16 @@ class GearWidget(QWidget):
         self._angle = angle % 360.0
         self.update()
 
+    def _sync_interval(self) -> int:
+        self._interval_ms = 55 if self._rpm_multiplier > 1.2 else 100
+        return self._interval_ms
+
     def set_rpm_multiplier(self, multiplier: float) -> None:
         """Задаёт множитель скорости вращения (например, ускорение при работе)."""
         self._rpm_multiplier = max(0.0, float(multiplier))
+        new_ms = self._sync_interval()
+        if self._timer.isActive() and self._timer.interval() != new_ms:
+            self._timer.start(new_ms)
 
     def set_paused(self, paused: bool) -> None:
         """Ставит или снимает шестерню с паузы."""
@@ -96,12 +107,12 @@ class GearWidget(QWidget):
         if self._paused or self.rpm <= 0:
             self._timer.stop()
         elif self.isVisible():
-            self._timer.start(33)
+            self._timer.start(self._sync_interval())
 
     def _tick(self) -> None:
         if self._paused or self.rpm <= 0:
             return
-        delta = (self.rpm * self._rpm_multiplier) * 360.0 * 33.0 / 60_000.0
+        delta = (self.rpm * self._rpm_multiplier) * 360.0 * self._interval_ms / 60_000.0
         self._angle = (self._angle + (-delta if self.reverse else delta)) % 360.0
         self.update()
 
@@ -144,7 +155,7 @@ class GearWidget(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if self.rpm > 0 and not self._paused:
-            self._timer.start(33)
+            self._timer.start(self._sync_interval())
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
@@ -268,6 +279,23 @@ class GearWidget(QWidget):
             p.drawLine(QPointF(-w_hub * 0.4, -r_start - 1.5), QPointF(-w_rim * 0.4, -r_end + 1.5))
             p.restore()
 
+    def _ensure_geometry_cache(self, sz: float, root_r: float, outer_r: float, rim_inner: float, hub_r: float) -> None:
+        if self._cached_wheel_path is not None and abs(self._cached_sz - sz) < 0.1:
+            return
+        self._cached_sz = sz
+        self._cached_wheel_path = self._build_tooth_wheel_path(root_r, outer_r)
+        web_r = root_r * 0.86
+        hole_orbit = (rim_inner + hub_r) * 0.56
+        hole_r = max(2.0, (rim_inner - hub_r) * 0.40)
+        web = QPainterPath()
+        web.addEllipse(QPointF(0, 0), web_r, web_r)
+        holes = QPainterPath()
+        for k in range(5):
+            ang = k * (2.0 * math.pi / 5.0)
+            hc = QPointF(math.cos(ang) * hole_orbit, math.sin(ang) * hole_orbit)
+            holes.addEllipse(hc, hole_r, hole_r)
+        self._cached_holes_path = web.subtracted(holes)
+
     def _draw_holes_web(
         self,
         p: QPainter,
@@ -277,23 +305,12 @@ class GearWidget(QWidget):
         metal_brush: QBrush,
     ) -> None:
         """Рисует точёный диск с 5 круглыми облегчающими окнами и фаской."""
-        web_r = root_r * 0.86
         hole_orbit = (rim_inner + hub_r) * 0.56
         hole_r = max(2.0, (rim_inner - hub_r) * 0.40)
-
-        web = QPainterPath()
-        web.addEllipse(QPointF(0, 0), web_r, web_r)
-
-        holes = QPainterPath()
-        for k in range(5):
-            ang = k * (2.0 * math.pi / 5.0)
-            hc = QPointF(math.cos(ang) * hole_orbit, math.sin(ang) * hole_orbit)
-            holes.addEllipse(hc, hole_r, hole_r)
-
-        perforated = web.subtracted(holes)
         p.setBrush(metal_brush)
         p.setPen(QPen(self.col2.darker(150), 0.75))
-        p.drawPath(perforated)
+        if self._cached_holes_path is not None:
+            p.drawPath(self._cached_holes_path)
 
         # Тёмная глубина + латунная фаска вокруг каждого окна
         for k in range(5):
@@ -372,8 +389,9 @@ class GearWidget(QWidget):
                 p.setBrush(QBrush(aura))
                 p.drawEllipse(QPointF(0, 0), outer_r * 1.08, outer_r * 1.08)
 
-            # Строим геометрию колеса и рисуем тень в мировых координатах
-            wheel_path = self._build_tooth_wheel_path(root_r, outer_r)
+            # Строим/берём из кэша геометрию колеса и рисуем тень в мировых координатах
+            self._ensure_geometry_cache(sz, root_r, outer_r, rim_inner, hub_r)
+            wheel_path = self._cached_wheel_path
 
             p.save()
             p.translate(1.8, 2.3)

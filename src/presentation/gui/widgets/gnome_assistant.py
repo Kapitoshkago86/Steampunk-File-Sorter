@@ -93,12 +93,21 @@ class GnomeAssistantWidget(QWidget):
         self._timer.timeout.connect(self._tick)
         self._last_t = time.monotonic()
 
-    @staticmethod
-    def _load_pixmap() -> QPixmap:
+    @classmethod
+    def _load_pixmap(cls) -> QPixmap:
         path = _resolve_gnome_asset()
         if path.exists():
             pm = QPixmap(str(path))
             if not pm.isNull():
+                target_w = cls.FULL_SIZE.width() * 2
+                target_h = cls.FULL_SIZE.height() * 2
+                if pm.width() > target_w or pm.height() > target_h:
+                    pm = pm.scaled(
+                        target_w,
+                        target_h,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
                 return pm
         return QPixmap()
 
@@ -204,7 +213,7 @@ class GnomeAssistantWidget(QWidget):
         if self._animations_enabled and self.isVisible():
             if not self._timer.isActive():
                 self._last_t = time.monotonic()
-                self._timer.start(33)
+                self._timer.start(120)
         else:
             self._timer.stop()
 

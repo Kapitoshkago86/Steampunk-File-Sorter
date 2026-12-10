@@ -22,7 +22,7 @@ try:
     import numpy as np
     OPENCL_AVAILABLE = True
     logger.info("OpenCL доступен для GPU-ускорения хеширования")
-except ImportError:
+except Exception:
     OPENCL_AVAILABLE = False
     logger.info("OpenCL недоступен, будет использоваться CPU")
 
@@ -30,7 +30,7 @@ except ImportError:
 try:
     import xxhash
     XXHASH_AVAILABLE = True
-except ImportError:
+except Exception:
     XXHASH_AVAILABLE = False
 
 

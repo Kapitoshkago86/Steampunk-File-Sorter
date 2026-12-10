@@ -13,7 +13,6 @@
 Автор: Яковлев Антон | 2026
 """
 
-import os
 import sys
 import shutil
 import subprocess
@@ -21,7 +20,7 @@ import argparse
 import platform
 from pathlib import Path
 from datetime import datetime
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
 # Конфигурация
 CONFIG = {
@@ -275,6 +274,21 @@ def build_exe(onedir: bool = False, debug: bool = False) -> bool:
         cmd.extend(["--icon", CONFIG["ICON_FILE"]])
         print_info(f"Иконка: {CONFIG['ICON_FILE']}")
 
+    # Данные и бинарники сторонних детекторов форматов (исправляет FileNotFoundError puremagic/magic_data.json)
+    for pkg in ("puremagic", "filetype"):
+        try:
+            __import__(pkg)
+            cmd.extend(["--collect-data", pkg])
+            print_info(f"Данные пакета: {pkg}")
+        except Exception:
+            pass
+    try:
+        import magic  # noqa: F401
+        cmd.extend(["--collect-binaries", "magic"])
+        print_info("Бинарники пакета: magic")
+    except Exception:
+        pass
+
     # Ресурсы (иконка, гном, паровоз, стили QSS)
     sep = ";" if platform.system() == "Windows" else ":"
     if Path("assets").exists():
@@ -292,19 +306,22 @@ def build_exe(onedir: bool = False, debug: bool = False) -> bool:
         "src.domain", "src.domain.entities", "src.domain.services",
         "src.application", "src.infrastructure", "src.presentation", "src.shared",
         "src.presentation.gui.widgets.locomotive",
+        "src.presentation.gui.views.steampunk_dialog_widgets",
+        "src.presentation.gui.views.system_summary_rec_tab",
+        "src.presentation.gui.views.window_actions",
         "src.bootstrap.container",
         "psutil", "loguru", "xxhash", "send2trash", "PIL", "PIL.Image",
         "filetype", "puremagic", "exifread", "mutagen", "py7zr",
-        "wmi", "pythoncom", "win32com", "cpuinfo", "GPUtil", "pynvml",
+        "wmi", "pythoncom", "win32com", "GPUtil", "pynvml",
     ]
 
     for imp in hidden_imports:
         cmd.extend(["--hidden-import", imp])
 
-    # Исключения
+    # Исключения (тяжёлые неиспользуемые/опциональные научные пакеты не раздувают ОЗУ/EXE)
     excludes = [
         "tkinter", "matplotlib", "numpy", "pandas", "scipy",
-        "IPython", "jupyter", "pytest", "sphinx", "docutils",
+        "pyopencl", "IPython", "jupyter", "pytest", "sphinx", "docutils",
         "xmlrpc", "unittest",
     ]
     

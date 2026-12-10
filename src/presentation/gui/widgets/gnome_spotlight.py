@@ -9,7 +9,7 @@ import math
 import time
 from typing import List, Optional
 
-from PyQt6.QtCore import QPoint, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPoint, QRect, QRectF, Qt, QTimer
 from PyQt6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QScrollArea, QWidget
 
@@ -32,6 +32,7 @@ class SpotlightHighlightOverlay(QWidget):
         self._animations_enabled = True
         self._phase = 0.0
         self._last_t = time.monotonic()
+        self._dirty_bounds = QRect()
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
@@ -84,7 +85,7 @@ class SpotlightHighlightOverlay(QWidget):
         if self._enabled and self._animations_enabled and self._targets and self.isVisible():
             if not self._timer.isActive():
                 self._last_t = time.monotonic()
-                self._timer.start(33)
+                self._timer.start(150)
         else:
             self._timer.stop()
 
@@ -96,12 +97,31 @@ class SpotlightHighlightOverlay(QWidget):
         super().hideEvent(event)
         self._timer.stop()
 
+    def _compute_dirty_rect(self) -> QRect:
+        parent = self.parentWidget()
+        if parent is None or not self._targets:
+            return QRect()
+        combined = QRect()
+        for target in self._targets:
+            if target is None or not target.isVisible() or target.width() <= 0 or target.height() <= 0:
+                continue
+            tl = target.mapTo(parent, QPoint(0, 0))
+            r = QRect(tl.x() - 22, tl.y() - 14, target.width() + 44, target.height() + 28)
+            combined = r if combined.isEmpty() else combined.united(r)
+        return combined.intersected(self.rect())
+
     def _tick(self) -> None:
         now = time.monotonic()
-        dt = min(0.08, max(0.005, now - self._last_t))
+        dt = min(0.25, max(0.01, now - self._last_t))
         self._last_t = now
-        self._phase += dt * 4.5
-        self.update()
+        self._phase += dt * 4.2
+        cur_dirty = self._compute_dirty_rect()
+        update_area = cur_dirty if self._dirty_bounds.isEmpty() else self._dirty_bounds.united(cur_dirty)
+        self._dirty_bounds = cur_dirty
+        if not update_area.isEmpty():
+            self.update(update_area)
+        else:
+            self.update()
 
     def paintEvent(self, _event) -> None:
         if not self._enabled or not self._targets:

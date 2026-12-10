@@ -37,7 +37,7 @@ from src.presentation.gui.widgets.steam_button import SteamButton
 try:
     import GPUtil
     GPUTIL_AVAILABLE = True
-except ImportError:
+except Exception:
     GPUTIL_AVAILABLE = False
 
 # Для SMART (Windows)
@@ -45,7 +45,7 @@ if sys.platform == 'win32':
     try:
         import wmi
         WMI_AVAILABLE = True
-    except ImportError:
+    except Exception:
         WMI_AVAILABLE = False
 else:
     WMI_AVAILABLE = False

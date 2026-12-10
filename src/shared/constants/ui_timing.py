@@ -19,7 +19,7 @@ PROGRESS_INTERVAL_TIME_MS = UI_REFRESH_FAST_MS  # Синхронизирован
 
 # ── Nixie-дисплей ─────────────────────────────────────────────────
 NIXIE_DEBOUNCE_MS = UI_REFRESH_FAST_MS  # Должен совпадать с PROGRESS_INTERVAL_TIME_MS
-NIXIE_FLICKER_INTERVAL_MS = 80  # Частота мерцания ламп
+NIXIE_FLICKER_INTERVAL_MS = 180  # Частота мерцания ламп (экономия ЦП в простое)
 
 # ── Анимации ──────────────────────────────────────────────────────
 ANIMATION_FPS = 30             # Частота анимаций (паровоз, шестерни)

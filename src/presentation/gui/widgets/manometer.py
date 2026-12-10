@@ -76,6 +76,8 @@ class Manometer(QWidget):
         self._drift_enabled = bool(drift)
         self._drift_timer: Optional[QTimer] = None
         self._hovered = False
+        self._dial_cache: Optional[object] = None
+        self._dial_cache_key: Optional[tuple] = None
 
         if self._drift_enabled:
             self._drift_timer = QTimer(self)
@@ -84,7 +86,7 @@ class Manometer(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if self._drift_timer is not None and self._animations_enabled and not self._drift_timer.isActive():
-            self._drift_timer.start(150)
+            self._drift_timer.start(900)
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
@@ -111,7 +113,7 @@ class Manometer(QWidget):
         self._animations_enabled = bool(enabled)
         if self._drift_timer is not None:
             if self._animations_enabled and self.isVisible():
-                self._drift_timer.start(150)
+                self._drift_timer.start(900)
             else:
                 self._drift_timer.stop()
         if not self._animations_enabled:
@@ -120,8 +122,10 @@ class Manometer(QWidget):
             self.update()
 
     def _drift(self) -> None:
-        new_val = max(2.0, min(98.0, self._v + random.uniform(-1.8, 1.8)))
-        self.set_value(new_val)
+        new_val = max(2.0, min(98.0, self._v + random.uniform(-1.2, 1.2)))
+        self._target_value = new_val
+        self._v = new_val
+        self.update()
 
     def get_angle(self) -> float:
         return self._v
@@ -456,6 +460,29 @@ class Manometer(QWidget):
         arc_r = dr * 0.88
         p.drawArc(QRectF(cx - arc_r, cy - arc_r, arc_r * 2.0, arc_r * 2.0), -62 * 16, 44 * 16)
 
+    def _get_dial_pixmap(self, s: float, cx: float, cy: float, r: float):
+        from PyQt6.QtGui import QPixmap
+        key = (self.width(), self.height(), self._hovered, self._v >= 85.0, self._title)
+        if self._dial_cache is not None and self._dial_cache_key == key:
+            return self._dial_cache
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        pm = QPixmap(int(round(self.width() * dpr)), int(round(self.height() * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.GlobalColor.transparent)
+        cp = QPainter(pm)
+        if cp.isActive():
+            try:
+                cp.setRenderHint(QPainter.RenderHint.Antialiasing)
+                self._draw_steam_fitting(cp, cx, cy, r, s)
+                dr = self._draw_brass_housing(cp, cx, cy, r)
+                self._draw_dial_face(cp, cx, cy, dr)
+                self._draw_scale_and_numbers(cp, cx, cy, dr)
+            finally:
+                cp.end()
+        self._dial_cache = pm
+        self._dial_cache_key = key
+        return pm
+
     def paintEvent(self, _) -> None:
         p = QPainter(self)
         if not p.isActive():
@@ -466,11 +493,9 @@ class Manometer(QWidget):
             cx = s * 0.5
             cy = s * 0.472
             r = s * 0.448
+            dr = r * 0.825
 
-            self._draw_steam_fitting(p, cx, cy, r, s)
-            dr = self._draw_brass_housing(p, cx, cy, r)
-            self._draw_dial_face(p, cx, cy, dr)
-            self._draw_scale_and_numbers(p, cx, cy, dr)
+            p.drawPixmap(0, 0, self._get_dial_pixmap(s, cx, cy, r))
             self._draw_readout_plaque(p, cx, cy, dr)
             self._draw_needle(p, cx, cy, dr)
             self._draw_watch_crystal(p, cx, cy, dr)

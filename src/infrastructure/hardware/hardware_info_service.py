@@ -71,10 +71,10 @@ class HardwareInfoService(QObject):
         self._timer.timeout.connect(lambda: self.refresh())
         self._timer.start(update_interval_ms)
 
-        # Лёгкий неблокирующий таймер живого манометра CPU (раз в 1.5 сек)
+        # Лёгкий неблокирующий таймер живого манометра CPU (раз в 2.5 сек)
         self._cpu_timer: Optional[QTimer] = QTimer(self)
         self._cpu_timer.timeout.connect(self._poll_cpu_usage)
-        self._cpu_timer.start(1500)
+        self._cpu_timer.start(2500)
 
         # Первое обновление сразу
         QTimer.singleShot(100, self.refresh)

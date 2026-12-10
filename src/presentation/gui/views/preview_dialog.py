@@ -25,19 +25,19 @@ from src.shared.utils.format_utils import format_size
 try:
     from PIL import Image, ExifTags
     PILLOW_AVAILABLE = True
-except ImportError:
+except Exception:
     PILLOW_AVAILABLE = False
 
 try:
     from pymediainfo import MediaInfo
     MEDIAINFO_AVAILABLE = True
-except ImportError:
+except Exception:
     MEDIAINFO_AVAILABLE = False
 
 try:
     import mutagen
     MUTAGEN_AVAILABLE = True
-except ImportError:
+except Exception:
     MUTAGEN_AVAILABLE = False
 
 class PreviewDialog(QDialog):

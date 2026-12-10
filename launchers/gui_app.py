@@ -83,6 +83,9 @@ def main():
 
     window.show()
     logger.info("Окно отображено, запуск цикла событий")
+    smoke_mode = "--smoke-test" in sys.argv
+    if smoke_mode:
+        QTimer.singleShot(500, app.quit)
     try:
         exit_code = app.exec()
     finally:
@@ -103,7 +106,15 @@ def main():
             except Exception as exc:
                 logger.warning(f"Ошибка при очистке duplicate_remover: {exc}")
     logger.info(f"Приложение завершено с кодом {exit_code}")
-    sys.exit(exit_code)
+    return exit_code
+
 
 if __name__ == "__main__":
-    main()
+    import multiprocessing
+    multiprocessing.freeze_support()
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        logger.exception("Критическая ошибка запуска FileSorterPro")
+        sys.stderr.write(f"FATAL: {exc}\n")
+        sys.exit(1)
