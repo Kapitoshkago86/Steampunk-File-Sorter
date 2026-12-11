@@ -2,9 +2,13 @@
 
 use anyhow::{Context, Result};
 use eframe::egui;
+use mimalloc::MiMalloc;
 use std::path::PathBuf;
 use steampunk_sorter_2::infrastructure::settings::load_window_state;
 use steampunk_sorter_2::presentation::app::SteampunkSorterApp;
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 
 const ICON_ICO_BYTES: &[u8] = include_bytes!("../assets/icon.ico");
 

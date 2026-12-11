@@ -1225,10 +1225,15 @@ impl eframe::App for SteampunkSorterApp {
         }
 
         let time_secs = ctx.input(|i| i.time);
-        if self.settings.enable_animations || self.is_busy() {
+        // Event-driven repaint cadence (Zed GPUI style): 30 FPS when working,
+        // gentle 20 FPS when hovering with animations on, ~0% CPU (1 Hz clock tick) when idle.
+        let pointer_active = ctx.input(|i| i.pointer.has_pointer() && i.focused);
+        if self.is_busy() {
             ctx.request_repaint_after(Duration::from_millis(33));
+        } else if self.settings.enable_animations && pointer_active {
+            ctx.request_repaint_after(Duration::from_millis(50));
         } else {
-            ctx.request_repaint_after(Duration::from_millis(500));
+            ctx.request_repaint_after(Duration::from_millis(1000));
         }
 
         // Top Header + Copper Smoke Manifold

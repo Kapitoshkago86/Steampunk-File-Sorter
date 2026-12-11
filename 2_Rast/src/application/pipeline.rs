@@ -207,9 +207,23 @@ pub fn run_scan(
         .filter(|s| !s.is_empty())
         .collect();
 
+    let skip_sys = settings.skip_system_files;
     let mut walker = WalkDir::new(source_dir)
         .skip_hidden(false)
-        .follow_links(false);
+        .follow_links(false)
+        .process_read_dir(move |_depth, _path, _state, children| {
+            // Early directory pruning (Zed/ignore style): never descend into skipped directories.
+            for entry in children.iter_mut().flatten() {
+                if entry.file_type.is_dir() {
+                    let lower = entry.file_name.to_string_lossy().to_ascii_lowercase();
+                    if SKIP_DIRS.contains(&lower.as_str())
+                        || (skip_sys && lower.starts_with('.'))
+                    {
+                        entry.read_children_path = None;
+                    }
+                }
+            }
+        });
     if settings.max_scan_depth > 0 {
         walker = walker.max_depth(settings.max_scan_depth);
     }
@@ -1084,5 +1098,34 @@ mod tests {
         assert!(is_forbidden_sort_nesting(&src, &src));
         assert!(is_forbidden_sort_nesting(&src, &nested));
         assert!(!is_forbidden_sort_nesting(&src, &root.path().join("other")));
+    }
+
+    #[test]
+    fn early_pruning_skips_node_modules_and_git_dirs() {
+        let root = TempDir::new().expect("tempdir");
+        let src = root.path().join("project");
+        let nm = src.join("node_modules").join("pkg");
+        let git = src.join(".git").join("objects");
+        std::fs::create_dir_all(&nm).expect("mkdir nm");
+        std::fs::create_dir_all(&git).expect("mkdir git");
+        std::fs::write(src.join("notes.txt"), b"hello").expect("write notes");
+        std::fs::write(nm.join("index.js"), b"module.exports = 1").expect("write nm");
+        std::fs::write(git.join("blob"), b"gitdata").expect("write git");
+
+        let paths = RuntimePaths {
+            cache_dir: root.path().join("cache"),
+            log_dir: root.path().join("logs"),
+            settings_path: root.path().join("settings.json"),
+            presets_dir: root.path().join("presets"),
+            window_state_path: root.path().join("window_state.json"),
+        };
+        let settings = AppSettings {
+            enable_cache: false,
+            ..AppSettings::default()
+        };
+        let (tx, _rx) = mpsc::channel();
+        let res = run_scan(&src, &settings, &paths, &PipelineControl::default(), &tx).expect("scan");
+        assert_eq!(res.total_files, 1);
+        assert_eq!(res.scanned_files[0].name, "notes.txt");
     }
 }
