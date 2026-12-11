@@ -5,8 +5,12 @@ use crate::domain::entities::{
 };
 use crate::infrastructure::detector::{detect_mime, list_zip_entries};
 use crate::infrastructure::hardware::apply_hardware_auto_tuning;
+use crate::infrastructure::inspector::InspectionReport;
 use crate::infrastructure::metadata::{read_audio_summary, read_exif_summary};
 use crate::infrastructure::settings::{delete_preset, list_presets, load_preset, save_preset};
+use crate::infrastructure::windows_shell::{
+    install_context_menu, is_context_menu_installed, uninstall_context_menu,
+};
 use crate::presentation::theme::{C, format_bytes};
 use chrono::{Duration, Local};
 use eframe::egui::{self, Color32, TextureHandle, Vec2};
@@ -102,6 +106,10 @@ pub struct DialogsState {
 
     pub show_backup_warning: bool,
     pub show_about: bool,
+    pub show_quality_inspection: bool,
+    pub inspection_busy: bool,
+    pub inspection_report: Option<InspectionReport>,
+    pub context_menu_installed: bool,
     pub modal: Option<SteamModal>,
 }
 
@@ -113,6 +121,7 @@ pub enum DialogAction {
     SaveSettings(AppSettings),
     ConfirmStartSort,
     ConfirmUndo,
+    RunQualityInspection,
     ClearLogs,
     ExportLogsCsv,
     ExportLogsHtml,
@@ -132,6 +141,7 @@ impl DialogsState {
     pub fn open_expert_mode(&mut self, settings: &AppSettings, presets_dir: &Path) {
         self.draft_settings = settings.clone();
         self.available_presets = list_presets(presets_dir);
+        self.context_menu_installed = is_context_menu_installed();
         self.show_expert_mode = true;
     }
 
@@ -155,6 +165,11 @@ impl DialogsState {
         }
         if self.show_preview {
             self.draw_preview_dialog(ctx, dctx.scanned_files, dctx.dest_dir, dctx.settings);
+        }
+        if self.show_quality_inspection
+            && let Some(a) = self.draw_quality_inspection(ctx, dctx.scanned_files)
+        {
+            action = a;
         }
         if self.show_backup_warning
             && let Some(a) = self.draw_backup_warning(ctx, dctx.settings, dctx.scanned_files)
@@ -492,6 +507,7 @@ impl DialogsState {
                                 ui.checkbox(&mut s.use_recycle_bin, "Удалять дубликаты в Корзину (безопасно)");
                                 ui.checkbox(&mut s.protect_unknown_from_dedup, "Не удалять неизвестные файлы при отсеве");
                                 ui.checkbox(&mut s.keep_subfolders, "Сохранять структуру подпапок для общих файлов");
+                                ui.checkbox(&mut s.remove_empty_dirs, "Удалять пустые подпапки после сортировки (осторожно)");
                                 ui.checkbox(&mut s.preview_mode, "Режим осмотра (Dry-run без перемещения)");
                                 ui.checkbox(&mut s.read_only_mode, "Строгий режим только чтения");
                                 ui.checkbox(&mut s.backup_before_processing, "Резервная копия (_BACKUP) перед сортировкой");
@@ -585,6 +601,7 @@ impl DialogsState {
                                         .show_ui(ui, |ui| {
                                             for algo in [
                                                 HashAlgorithm::XxHash64,
+                                                HashAlgorithm::Blake3,
                                                 HashAlgorithm::Sha256,
                                                 HashAlgorithm::Md5,
                                             ] {
@@ -608,6 +625,22 @@ impl DialogsState {
                                 ui.checkbox(&mut s.enable_animations, "Включить анимации паровоза и дыма (60 FPS)");
                                 ui.checkbox(&mut s.sound_notifications, "Звуковые оповещения по завершении рейса");
                                 ui.checkbox(&mut s.show_backup_warning, "Предупреждение перед запуском сортировки");
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.label("Контекстное меню Windows (Проводник):");
+                                    if self.context_menu_installed {
+                                        if ui.button("✕ Удалить пункт").clicked()
+                                            && uninstall_context_menu().is_ok()
+                                        {
+                                            self.context_menu_installed = false;
+                                        }
+                                    } else if ui.button("➕ Добавить «Разобрать в 2 Rast»").clicked()
+                                        && let Ok(exe) = std::env::current_exe()
+                                        && install_context_menu(&exe).is_ok()
+                                    {
+                                        self.context_menu_installed = true;
+                                    }
+                                });
                             }
                             _ => {
                                 ui.checkbox(
@@ -1129,6 +1162,135 @@ impl DialogsState {
             });
 
         self.show_backup_warning = open;
+        action
+    }
+
+    fn draw_quality_inspection(
+        &mut self,
+        ctx: &egui::Context,
+        files: &[FileItem],
+    ) -> Option<DialogAction> {
+        let mut open = self.show_quality_inspection;
+        let mut action = None;
+
+        egui::Window::new("🔍 ИНСПЕКЦИЯ КАЧЕСТВА — ПОХОЖИЕ ФОТО И БИТЫЕ ФАЙЛЫ")
+            .open(&mut open)
+            .default_size([760.0, 500.0])
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Безопасный отчёт (только чтение): поиск визуально похожих фото (dHash) и повреждённых изображений/ZIP-архивов.",
+                    )
+                    .size(11.0)
+                    .color(C::TXT_PARCH),
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let can_run = !files.is_empty() && !self.inspection_busy;
+                    if ui
+                        .add_enabled(can_run, egui::Button::new("🔍 ЗАПУСТИТЬ ИНСПЕКЦИЮ"))
+                        .clicked()
+                    {
+                        self.inspection_busy = true;
+                        action = Some(DialogAction::RunQualityInspection);
+                    }
+                    if files.is_empty() {
+                        ui.label(
+                            egui::RichText::new("Сначала нажмите «СНЯТЬ ОПИСЬ».")
+                                .color(C::LED_AMBER),
+                        );
+                    } else if self.inspection_busy {
+                        ui.label(
+                            egui::RichText::new("⏳ Идёт анализ изображений и архивов...")
+                                .color(C::LED_TEAL),
+                        );
+                    }
+                });
+                ui.separator();
+
+                if let Some(report) = &self.inspection_report {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Проверено фото: {} | Проверено архивов: {} | Групп похожих фото: {} | Битых файлов: {}",
+                            report.checked_images,
+                            report.checked_archives,
+                            report.similar_groups.len(),
+                            report.broken_files.len()
+                        ))
+                        .monospace()
+                        .size(11.0)
+                        .color(C::TXT_GOLD),
+                    );
+                    ui.add_space(4.0);
+
+                    egui::ScrollArea::vertical().max_height(335.0).show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new("Похожие изображения (перцептивный dHash):")
+                                .strong()
+                                .color(C::LED_TEAL),
+                        );
+                        if report.similar_groups.is_empty() {
+                            ui.label("Похожих изображений не найдено.");
+                        } else {
+                            for (idx, g) in report.similar_groups.iter().enumerate() {
+                                ui.group(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Группа #{}: {} ({})",
+                                            idx + 1,
+                                            g.representative.name,
+                                            format_bytes(g.representative.size)
+                                        ))
+                                        .strong()
+                                        .color(C::TXT_GOLD),
+                                    );
+                                    for (m, dist) in &g.members {
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "  • {} (различие dHash: {dist}/64) — {}",
+                                                m.name,
+                                                m.path.display()
+                                            ))
+                                            .size(10.5)
+                                            .color(C::TXT_PARCH),
+                                        );
+                                    }
+                                });
+                            }
+                        }
+
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new("Повреждённые файлы:")
+                                .strong()
+                                .color(C::LED_HOT),
+                        );
+                        if report.broken_files.is_empty() {
+                            ui.label("Повреждённых фото и ZIP-архивов не обнаружено.");
+                        } else {
+                            for b in &report.broken_files {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "✕ {} — {}",
+                                        b.path.display(),
+                                        b.reason
+                                    ))
+                                    .size(10.5)
+                                    .color(C::LED_HOT),
+                                );
+                            }
+                        }
+                    });
+                }
+
+                ui.separator();
+                if ui.button("ЗАКРЫТЬ").clicked() {
+                    self.show_quality_inspection = false;
+                }
+            });
+
+        self.show_quality_inspection = open;
         action
     }
 

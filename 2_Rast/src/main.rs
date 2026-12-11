@@ -39,6 +39,7 @@ fn main() -> Result<()> {
         .init();
 
     let runtime_root = resolve_runtime_root();
+    let initial_source = std::env::args().nth(1).filter(|s| !s.trim().is_empty());
     let win_state = load_window_state(&runtime_root.join("config").join("window_state.json"));
 
     let mut viewport = egui::ViewportBuilder::default()
@@ -60,7 +61,7 @@ fn main() -> Result<()> {
         options,
         Box::new(move |cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
-            Ok(Box::new(SteampunkSorterApp::new(cc, runtime_root)))
+            Ok(Box::new(SteampunkSorterApp::new(cc, runtime_root, initial_source)))
         }),
     )
     .map_err(|err| anyhow::anyhow!("failed to launch GUI: {err}"))

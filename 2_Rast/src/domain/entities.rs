@@ -170,6 +170,8 @@ pub enum HashAlgorithm {
     #[default]
     #[serde(alias = "xxhash")]
     XxHash64,
+    #[serde(alias = "blake3")]
+    Blake3,
     #[serde(alias = "sha256")]
     Sha256,
     #[serde(alias = "md5")]
@@ -181,6 +183,7 @@ impl HashAlgorithm {
     pub const fn label(self) -> &'static str {
         match self {
             Self::XxHash64 => "xxHash64 (макс. скорость)",
+            Self::Blake3 => "BLAKE3 (SIMD, криптостойкий)",
             Self::Sha256 => "SHA-256 (криптостойкий)",
             Self::Md5 => "MD5 (совместимый)",
         }
@@ -203,6 +206,7 @@ pub struct AppSettings {
     pub rename_media: bool,
     pub preserve_exif: bool,
     pub keep_subfolders: bool,
+    pub remove_empty_dirs: bool,
     pub preview_mode: bool,
     pub backup_before_processing: bool,
     pub rollback_on_error: bool,
@@ -256,6 +260,7 @@ impl Default for AppSettings {
             rename_media: true,
             preserve_exif: true,
             keep_subfolders: true,
+            remove_empty_dirs: false,
             preview_mode: false,
             backup_before_processing: false,
             rollback_on_error: false,

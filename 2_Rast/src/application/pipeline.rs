@@ -10,8 +10,8 @@ use crate::infrastructure::detector::detect_mime;
 use crate::infrastructure::fs_ops::{
     JournalRecord, append_journal_record, copy_with_buffer, is_file_locked,
     is_forbidden_sort_nesting, is_system_protected_path, log_deleted_duplicate, move_file_safe,
-    read_last_undoable_session, remove_file_safe, resolve_conflict, sanitize_filename,
-    shorten_target_path,
+    read_last_undoable_session, remove_empty_subdirectories, remove_file_safe, resolve_conflict,
+    sanitize_filename, shorten_target_path,
 };
 use crate::infrastructure::hardware::{PathHint, available_space_bytes_for};
 use crate::infrastructure::hasher::find_duplicates;
@@ -246,6 +246,13 @@ pub fn run_scan(
         if is_skipped_path(source_dir, &path, settings.skip_system_files) {
             continue;
         }
+        // Check excluded extensions BEFORE calling metadata() to avoid wasted OS stat() calls
+        let ext = Categorizer::extract_extension(
+            path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+        );
+        if !ext.is_empty() && excluded.contains(&ext) {
+            continue;
+        }
         let Ok(meta) = entry.metadata() else {
             continue;
         };
@@ -253,12 +260,6 @@ pub fn run_scan(
         if let Some(limit) = max_bytes
             && size > limit
         {
-            continue;
-        }
-        let ext = Categorizer::extract_extension(
-            path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
-        );
-        if !ext.is_empty() && excluded.contains(&ext) {
             continue;
         }
         let modified_sys = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -346,25 +347,35 @@ pub fn run_scan(
         uncached.push(raw);
     }
 
-    // Parallel classification + EXIF/MP4/Audio reading for uncached files
-    let newly_classified: Vec<(FileItem, f64)> = uncached
-        .into_par_iter()
-        .map(|raw| {
-            let (cat, sub) = categorizer.categorize_with(
-                &raw.path,
-                settings.deep_signature_detection,
-                detect_mime,
-            );
-            let date_taken = if cat.is_media() {
-                read_media_date(&raw.path, settings.preserve_exif, raw.modified)
-            } else {
-                None
-            };
-            let mtime_secs = raw.mtime_secs;
-            let item = build_file_item(source_dir, raw, cat, sub, date_taken);
-            (item, mtime_secs)
-        })
-        .collect();
+    // Parallel classification + EXIF/MP4/Audio reading bounded by settings.thread_count
+    let classify_par = || {
+        uncached
+            .into_par_iter()
+            .map(|raw| {
+                let (cat, sub) = categorizer.categorize_with(
+                    &raw.path,
+                    settings.deep_signature_detection,
+                    detect_mime,
+                );
+                let date_taken = if cat.is_media() {
+                    read_media_date(&raw.path, settings.preserve_exif, raw.modified)
+                } else {
+                    None
+                };
+                let mtime_secs = raw.mtime_secs;
+                let item = build_file_item(source_dir, raw, cat, sub, date_taken);
+                (item, mtime_secs)
+            })
+            .collect::<Vec<(FileItem, f64)>>()
+    };
+
+    let newly_classified = match rayon::ThreadPoolBuilder::new()
+        .num_threads(settings.thread_count.clamp(1, 32))
+        .build()
+    {
+        Ok(pool) => pool.install(classify_par),
+        Err(_) => classify_par(),
+    };
 
     if let Some(c) = cache.as_mut() {
         let batch: Vec<CachedFileEntry> = newly_classified
@@ -472,6 +483,7 @@ fn dedup_items(
         settings.duplicate_keep_strategy,
         settings.hash_algorithm,
         settings.io_buffer_size_kb,
+        settings.thread_count,
         settings.protect_unknown_from_dedup,
     );
 
@@ -777,6 +789,21 @@ pub fn run_full_sort(
         && !orig.is_empty()
     {
         let _ = write_original_locations(dest_dir, settings, &orig);
+    }
+
+    if settings.remove_empty_dirs
+        && !settings.preview_mode
+        && !settings.read_only_mode
+        && !result.rolled_back
+    {
+        let cleaned = remove_empty_subdirectories(source_dir);
+        if cleaned > 0 {
+            emit_log(
+                tx,
+                LogLevel::Info,
+                format!("Очищено пустых подпапок в складе: {cleaned}"),
+            );
+        }
     }
 
     result.duration_seconds = started.elapsed().as_secs_f64().max(0.001);

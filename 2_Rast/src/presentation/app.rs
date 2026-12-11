@@ -7,9 +7,11 @@ use crate::domain::entities::{
 };
 use crate::infrastructure::fs_ops::is_forbidden_sort_nesting;
 use crate::infrastructure::hardware::{HardwareMonitor, apply_hardware_auto_tuning};
+use crate::infrastructure::inspector::{InspectionReport, spawn_quality_inspection};
 use crate::infrastructure::settings::{
     WindowState, load_settings, play_sound_notification, save_settings_atomic, save_window_state,
 };
+use crate::infrastructure::watcher::AutopilotWatcher;
 use crate::presentation::theme::{
     C, brass_panel, configure_steampunk_style, draw_chassis_background, draw_copper_divider,
     format_bytes,
@@ -67,6 +69,8 @@ pub struct SteampunkSorterApp {
 
     control: PipelineControl,
     worker_rx: Option<mpsc::Receiver<PipelineEvent>>,
+    autopilot: Option<AutopilotWatcher>,
+    inspection_rx: Option<mpsc::Receiver<InspectionReport>>,
     op_started_at: Option<Instant>,
     eta_seconds: Option<u64>,
 
@@ -82,7 +86,11 @@ pub struct SteampunkSorterApp {
 impl SteampunkSorterApp {
     /// Initializes hardware telemetry, loads settings, and applies steampunk visuals.
     #[must_use]
-    pub fn new(cc: &eframe::CreationContext<'_>, base_dir: PathBuf) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        base_dir: PathBuf,
+        initial_source: Option<String>,
+    ) -> Self {
         configure_steampunk_style(&cc.egui_ctx);
 
         let paths = RuntimePaths {
@@ -116,7 +124,7 @@ impl SteampunkSorterApp {
         ];
 
         Self {
-            source_path: String::new(),
+            source_path: initial_source.unwrap_or_default(),
             dest_path: String::new(),
             cached_scan_source: None,
             settings,
@@ -139,6 +147,8 @@ impl SteampunkSorterApp {
             drive_picker_open: false,
             control: PipelineControl::default(),
             worker_rx: None,
+            autopilot: None,
+            inspection_rx: None,
             op_started_at: None,
             eta_seconds: None,
             smoke: SmokeManifold::default(),
@@ -255,6 +265,90 @@ impl SteampunkSorterApp {
             self.control.clone(),
             reusable_scan,
         ));
+    }
+
+    fn poll_autopilot_and_inspector(&mut self) {
+        let pending_logs: Vec<(LogLevel, String)> = if let Some(watcher) = &self.autopilot {
+            watcher.rx.try_iter().collect()
+        } else {
+            Vec::new()
+        };
+        for (lvl, msg) in pending_logs {
+            self.push_log(lvl, msg);
+        }
+        if let Some(rx) = self.inspection_rx.take() {
+            match rx.try_recv() {
+                Ok(report) => {
+                    self.push_log(
+                        LogLevel::Success,
+                        format!(
+                            "Инспекция качества завершена: похожих групп {}, битых файлов {}.",
+                            report.similar_groups.len(),
+                            report.broken_files.len()
+                        ),
+                    );
+                    self.dialogs.inspection_busy = false;
+                    self.dialogs.inspection_report = Some(report);
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.inspection_rx = Some(rx);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.dialogs.inspection_busy = false;
+                }
+            }
+        }
+    }
+
+    fn toggle_autopilot(&mut self) {
+        if let Some(existing) = self.autopilot.take() {
+            let dir = existing.watch_dir.clone();
+            existing.stop();
+            self.push_log(
+                LogLevel::Info,
+                format!("Автопилот остановлен для папки: {}", dir.display()),
+            );
+            return;
+        }
+
+        let src = PathBuf::from(self.source_path.trim());
+        if !src.is_dir() {
+            self.push_log(
+                LogLevel::Warning,
+                "Для запуска Автопилота укажите существующий «Склад отправления».",
+            );
+            return;
+        }
+        if self.dest_path.trim().is_empty()
+            && let Some(parent) = src.parent()
+        {
+            let auto_dst = parent.join(format!("Sorted_{}", Local::now().format("%Y%m%d_%H%M")));
+            self.dest_path = auto_dst.to_string_lossy().into_owned();
+        }
+        if self.has_forbidden_nesting() {
+            self.push_log(
+                LogLevel::Error,
+                "Автопилот отклонён: папка назначения не может находиться внутри источника.",
+            );
+            return;
+        }
+        let dst = PathBuf::from(self.dest_path.trim());
+        match AutopilotWatcher::start(src.clone(), dst.clone(), self.settings.clone(), self.paths.clone()) {
+            Ok(w) => {
+                self.autopilot = Some(w);
+                self.push_log(
+                    LogLevel::Success,
+                    format!(
+                        "Автопилот запущен: слежение за {} → {}",
+                        src.display(),
+                        dst.display()
+                    ),
+                );
+            }
+            Err(err) => {
+                self.push_log(LogLevel::Error, err);
+            }
+        }
     }
 
     fn poll_worker(&mut self) {
@@ -891,6 +985,18 @@ impl SteampunkSorterApp {
             {
                 self.dialogs.show_event_log = true;
             }
+            ui.add_space(4.0);
+            if steam_button(
+                ui,
+                "ИНСПЕКЦИЯ КАЧЕСТВА",
+                SteamStyle::Dark,
+                Vec2::new(240.0, 28.0),
+                true,
+            )
+            .clicked()
+            {
+                self.dialogs.show_quality_inspection = true;
+            }
         });
 
         ui.add_space(6.0);
@@ -978,6 +1084,20 @@ impl SteampunkSorterApp {
                     self.dialogs.show_preview = true;
                 }
             });
+            ui.add_space(4.0);
+            let auto_lbl = if self.autopilot.is_some() {
+                "📡 АВТОПИЛОТ: ВКЛ (СТОП)"
+            } else {
+                "📡 АВТОПИЛОТ (ЗАГРУЗКИ)"
+            };
+            let auto_style = if self.autopilot.is_some() {
+                SteamStyle::Green
+            } else {
+                SteamStyle::Dark
+            };
+            if steam_button(ui, auto_lbl, auto_style, Vec2::new(240.0, 28.0), !busy).clicked() {
+                self.toggle_autopilot();
+            }
         });
     }
 
@@ -1084,6 +1204,20 @@ impl SteampunkSorterApp {
         ui.add_space(6.0);
         brass_panel(ui, Some("БОРТОВОЙ ЖУРНАЛ"), |ui| {
             draw_log_panel(ui, &self.logs, &mut self.log_filters);
+            ui.add_space(4.0);
+            let auto_lbl = if self.autopilot.is_some() {
+                "📡 АВТОПИЛОТ: ВКЛ (СТОП)"
+            } else {
+                "📡 АВТОПИЛОТ (ЗАГРУЗКИ)"
+            };
+            let auto_style = if self.autopilot.is_some() {
+                SteamStyle::Green
+            } else {
+                SteamStyle::Dark
+            };
+            if steam_button(ui, auto_lbl, auto_style, Vec2::new(240.0, 28.0), !busy).clicked() {
+                self.toggle_autopilot();
+            }
         });
     }
 
@@ -1202,6 +1336,7 @@ impl eframe::App for SteampunkSorterApp {
         self.last_frame_time = now;
 
         self.poll_worker();
+        self.poll_autopilot_and_inspector();
         self.handle_hotkeys(ctx);
 
         // Persist window dimensions when resized noticeably
@@ -1353,6 +1488,18 @@ impl eframe::App for SteampunkSorterApp {
             }
             DialogAction::ConfirmUndo => {
                 self.start_operation(PipelineOperation::Undo);
+            }
+            DialogAction::RunQualityInspection => {
+                if !self.result.scanned_files.is_empty() && self.inspection_rx.is_none() {
+                    self.inspection_rx = Some(spawn_quality_inspection(
+                        self.result.scanned_files.clone(),
+                        self.settings.thread_count,
+                    ));
+                    self.push_log(
+                        LogLevel::Info,
+                        "Запущена инспекция качества (dHash + проверка ZIP/изображений)...",
+                    );
+                }
             }
             DialogAction::ClearLogs => {
                 self.logs.clear();

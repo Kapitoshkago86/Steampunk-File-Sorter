@@ -3,5 +3,8 @@ pub mod detector;
 pub mod fs_ops;
 pub mod hardware;
 pub mod hasher;
+pub mod inspector;
 pub mod metadata;
 pub mod settings;
+pub mod watcher;
+pub mod windows_shell;

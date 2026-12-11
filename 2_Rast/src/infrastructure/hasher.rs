@@ -4,11 +4,11 @@ use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use xxhash_rust::xxh64::Xxh64;
 
-const FAST_HEAD_BYTES: usize = 8192;
+const FAST_CHUNK_BYTES: usize = 8192;
 
 /// A group of duplicate files (`keep` + `duplicates` to remove).
 #[derive(Debug, Clone)]
@@ -18,16 +18,17 @@ pub struct DuplicateGroup {
     pub duplicates: Vec<FileItem>,
 }
 
-/// Finds duplicate file groups using Version 1's 3-stage pipeline:
+/// Finds duplicate file groups using `fclones`-style 3-stage funnel:
 /// 1. Group by exact file size (skipping unique sizes and 0-byte files).
-/// 2. Quick head-byte compare (first 8 KB).
-/// 3. Parallel full hashing (`xxh64`, `sha256`, or `md5`) via `rayon`.
+/// 2. Quick head + tail fingerprint (first 8 KB + last 8 KB) to eliminate large media/archive false positives.
+/// 3. Parallel full hashing (`xxh64`, `blake3`, `sha256`, or `md5`) bounded by `thread_count`.
 #[must_use]
 pub fn find_duplicates(
     files: &[FileItem],
     strategy: KeepStrategy,
     algorithm: HashAlgorithm,
     buffer_kb: usize,
+    thread_count: usize,
     protect_unknown: bool,
 ) -> Vec<DuplicateGroup> {
     let mut by_size: HashMap<u64, Vec<&FileItem>> = HashMap::new();
@@ -46,30 +47,40 @@ pub fn find_duplicates(
         .filter(|group| group.len() > 1)
         .collect();
 
-    // Stage 2: quick head hash
-    let mut head_candidates: Vec<Vec<&FileItem>> = Vec::new();
+    // Stage 2: quick head + tail fingerprint (first 8 KB + last 8 KB)
+    let mut head_tail_candidates: Vec<Vec<&FileItem>> = Vec::new();
     for group in size_candidates {
-        let mut by_head: HashMap<u64, Vec<&FileItem>> = HashMap::new();
+        let mut by_sample: HashMap<u64, Vec<&FileItem>> = HashMap::new();
         for item in group {
-            if let Some(h) = hash_head(&item.path) {
-                by_head.entry(h).or_default().push(item);
+            if let Some(h) = hash_head_and_tail(&item.path, item.size) {
+                by_sample.entry(h).or_default().push(item);
             }
         }
-        for sub in by_head.into_values() {
+        for sub in by_sample.into_values() {
             if sub.len() > 1 {
-                head_candidates.push(sub);
+                head_tail_candidates.push(sub);
             }
         }
     }
 
-    // Stage 3: parallel full hash with selected algorithm
+    // Stage 3: parallel full hash with dedicated rayon pool honoring SSD/HDD thread_count
     let buf_bytes = buffer_kb.clamp(32, 4096) * 1024;
-    let items_to_hash: Vec<&FileItem> = head_candidates.into_iter().flatten().collect();
+    let items_to_hash: Vec<&FileItem> = head_tail_candidates.into_iter().flatten().collect();
 
-    let hashed: Vec<(String, &FileItem)> = items_to_hash
-        .par_iter()
-        .filter_map(|&item| hash_full(&item.path, algorithm, buf_bytes).map(|h| (h, item)))
-        .collect();
+    let run_par = || {
+        items_to_hash
+            .par_iter()
+            .filter_map(|&item| hash_full(&item.path, algorithm, buf_bytes).map(|h| (h, item)))
+            .collect::<Vec<(String, &FileItem)>>()
+    };
+
+    let hashed = match rayon::ThreadPoolBuilder::new()
+        .num_threads(thread_count.clamp(1, 32))
+        .build()
+    {
+        Ok(pool) => pool.install(run_par),
+        Err(_) => run_par(),
+    };
 
     let mut by_full: HashMap<(u64, String), Vec<FileItem>> = HashMap::new();
     for (h, item) in hashed {
@@ -92,11 +103,24 @@ pub fn find_duplicates(
     groups
 }
 
-fn hash_head(path: &Path) -> Option<u64> {
+/// Computes a fast `xxh64` over the first 8 KB and (when larger than 16 KB) the last 8 KB.
+fn hash_head_and_tail(path: &Path, file_size: u64) -> Option<u64> {
     let mut file = File::open(path).ok()?;
-    let mut buf = [0_u8; FAST_HEAD_BYTES];
-    let n = file.read(&mut buf).ok()?;
-    Some(xxhash_rust::xxh64::xxh64(&buf[..n], 0))
+    let mut hasher = Xxh64::new(0);
+    let mut buf = [0_u8; FAST_CHUNK_BYTES];
+
+    let n_head = file.read(&mut buf).ok()?;
+    hasher.update(&buf[..n_head]);
+
+    if file_size > (FAST_CHUNK_BYTES as u64) * 2 {
+        let tail_offset = file_size.saturating_sub(FAST_CHUNK_BYTES as u64);
+        if file.seek(SeekFrom::Start(tail_offset)).is_ok()
+            && let Ok(n_tail) = file.read(&mut buf)
+        {
+            hasher.update(&buf[..n_tail]);
+        }
+    }
+    Some(hasher.digest())
 }
 
 fn hash_full(path: &Path, algorithm: HashAlgorithm, buf_size: usize) -> Option<String> {
@@ -115,6 +139,17 @@ fn hash_full(path: &Path, algorithm: HashAlgorithm, buf_size: usize) -> Option<S
                 hasher.update(&buf[..n]);
             }
             Some(format!("{:016x}", hasher.digest()))
+        }
+        HashAlgorithm::Blake3 => {
+            let mut hasher = blake3::Hasher::new();
+            loop {
+                let n = reader.read(&mut buf).ok()?;
+                if n == 0 {
+                    break;
+                }
+                hasher.update(&buf[..n]);
+            }
+            Some(hasher.finalize().to_hex().to_string())
         }
         HashAlgorithm::Sha256 => {
             let mut hasher = Sha256::new();
@@ -248,11 +283,37 @@ mod tests {
             make_item(p1, "photo (1).jpg", 23),
             make_item(p2.clone(), "vacation_sunset.jpg", 23),
         ];
-        for algo in [HashAlgorithm::XxHash64, HashAlgorithm::Sha256, HashAlgorithm::Md5] {
-            let groups = find_duplicates(&items, KeepStrategy::BestQuality, algo, 64, false);
+        for algo in [
+            HashAlgorithm::XxHash64,
+            HashAlgorithm::Blake3,
+            HashAlgorithm::Sha256,
+            HashAlgorithm::Md5,
+        ] {
+            let groups = find_duplicates(&items, KeepStrategy::BestQuality, algo, 64, 2, false);
             assert_eq!(groups.len(), 1);
             assert_eq!(groups[0].keep.path, p2);
             assert_eq!(groups[0].duplicates.len(), 1);
         }
+    }
+
+    #[test]
+    fn head_and_tail_distinguishes_same_header_different_tail() {
+        let dir = TempDir::new().expect("tempdir");
+        let p1 = dir.path().join("vid1.mp4");
+        let p2 = dir.path().join("vid2.mp4");
+        let mut a = vec![0xAA_u8; 32 * 1024];
+        let mut b = vec![0xAA_u8; 32 * 1024];
+        a[32 * 1024 - 1] = 1;
+        b[32 * 1024 - 1] = 2;
+        std::fs::write(&p1, &a).expect("write a");
+        std::fs::write(&p2, &b).expect("write b");
+
+        let items = vec![
+            make_item(p1, "vid1.mp4", a.len() as u64),
+            make_item(p2, "vid2.mp4", b.len() as u64),
+        ];
+        let groups =
+            find_duplicates(&items, KeepStrategy::First, HashAlgorithm::Blake3, 64, 2, false);
+        assert!(groups.is_empty());
     }
 }

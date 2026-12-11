@@ -251,6 +251,28 @@ pub fn read_last_undoable_session(
     Ok((last_session, moves))
 }
 
+/// Bottom-up cleanup of empty subdirectories inside `root`, never removing `root` itself.
+pub fn remove_empty_subdirectories(root: &Path) -> usize {
+    let mut dirs: Vec<PathBuf> = jwalk::WalkDir::new(root)
+        .skip_hidden(false)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+        .filter(|e| e.file_type().is_dir() && e.path() != root)
+        .map(|e| e.path())
+        .collect();
+
+    dirs.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+
+    let mut removed = 0_usize;
+    for dir in dirs {
+        if std::fs::remove_dir(&dir).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// Logs deleted duplicate paths to `logs/deleted_duplicates.log`.
 pub fn log_deleted_duplicate(
     log_dir: &Path,
