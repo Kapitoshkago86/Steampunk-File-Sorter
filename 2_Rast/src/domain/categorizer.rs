@@ -81,7 +81,19 @@ impl Categorizer {
             return (cat, sub.to_owned());
         }
 
-        // 2. Compound or single extension
+        // 2. Disambiguate `.mod` (Amiga tracker module vs JVC/Panasonic/Canon MPEG-2 camcorder video)
+        if ext == "mod" {
+            let has_moi = path.with_extension("MOI").is_file() || path.with_extension("moi").is_file();
+            if has_moi
+                || (deep_signature
+                    && detect_mime(path).is_some_and(|m| m.starts_with("video/")))
+            {
+                return (CategoryId::PhotoVideo, "Видео".to_owned());
+            }
+            return (CategoryId::Audio, "Звуковые проекты и плейлисты".to_owned());
+        }
+
+        // 3. Compound or single extension
         if !ext.is_empty() {
             if let Some((cat, sub)) = lookup_extension(&ext) {
                 return (cat, sub.to_owned());

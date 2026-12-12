@@ -176,6 +176,14 @@ fn match_custom_signature(buf: &[u8]) -> Option<&'static str> {
     if buf.starts_with(&[0x04, 0x22, 0x4D, 0x18]) {
         return Some("application/x-lz4");
     }
+    // MPEG-2 Program Stream (e.g., vintage JVC/Panasonic/Canon .mod camcorder videos)
+    if buf.starts_with(&[0x00, 0x00, 0x01, 0xBA]) {
+        return Some("video/mpeg");
+    }
+    // MPEG-2 Transport Stream (188-byte packets starting with 0x47 sync byte)
+    if buf.len() >= 189 && buf[0] == 0x47 && buf[188] == 0x47 {
+        return Some("video/mpeg");
+    }
     None
 }
 

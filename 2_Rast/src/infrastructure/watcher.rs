@@ -181,7 +181,7 @@ fn process_arrived_file(
     let (cat, sub) =
         categorizer.categorize_with(path, settings.deep_signature_detection, detect_mime);
     let date_taken = if cat.is_media() {
-        read_media_date(path, settings.preserve_exif, mod_dt)
+        read_media_date(path, settings.preserve_exif, mod_dt, cre_dt)
     } else {
         None
     };

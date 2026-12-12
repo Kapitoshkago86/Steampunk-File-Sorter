@@ -5,6 +5,7 @@ pub mod hardware;
 pub mod hasher;
 pub mod inspector;
 pub mod metadata;
+pub mod report;
 pub mod settings;
 pub mod watcher;
 pub mod windows_shell;

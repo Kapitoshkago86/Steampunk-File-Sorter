@@ -208,16 +208,29 @@ pub fn select_keep_index(group: &[FileItem], strategy: KeepStrategy) -> usize {
             .enumerate()
             .max_by_key(|(_, f)| f.size)
             .map_or(0, |(i, _)| i),
-        KeepStrategy::BestQuality => group
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, f)| {
-                (
-                    score_filename_quality(&f.name),
-                    std::cmp::Reverse(f.path.as_os_str().len()),
-                )
-            })
-            .map_or(0, |(i, _)| i),
+        KeepStrategy::BestQuality => {
+            let is_media = group[0].category.is_media();
+            group
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, f)| {
+                    // For media archives, preserve the earliest authentic timestamp first
+                    let earliest_ts = if is_media {
+                        let ts = f
+                            .date_taken
+                            .unwrap_or_else(|| f.created_time.min(f.modified_time));
+                        std::cmp::Reverse(ts.timestamp())
+                    } else {
+                        std::cmp::Reverse(0_i64)
+                    };
+                    (
+                        earliest_ts,
+                        score_filename_quality(&f.name),
+                        std::cmp::Reverse(f.path.as_os_str().len()),
+                    )
+                })
+                .map_or(0, |(i, _)| i)
+        }
     }
 }
 
@@ -315,5 +328,37 @@ mod tests {
         let groups =
             find_duplicates(&items, KeepStrategy::First, HashAlgorithm::Blake3, 64, 2, false);
         assert!(groups.is_empty());
+    }
+
+    #[test]
+    fn best_quality_preserves_earliest_media_original() {
+        use chrono::{Duration, TimeZone};
+        let dir = TempDir::new().expect("tempdir");
+        let old_p = dir.path().join("IMG_2012.jpg");
+        let new_p = dir.path().join("clean_name.jpg");
+        std::fs::write(&old_p, b"same-photo-bytes-12345").expect("write old");
+        std::fs::write(&new_p, b"same-photo-bytes-12345").expect("write new");
+
+        let dt_2012 = Local.with_ymd_and_hms(2012, 5, 10, 14, 0, 0).single().expect("dt");
+        let dt_2022 = dt_2012 + Duration::days(3650);
+
+        let mut i1 = make_item(old_p.clone(), "IMG_2012.jpg", 22);
+        i1.category = CategoryId::PhotoVideo;
+        i1.date_taken = Some(dt_2012);
+
+        let mut i2 = make_item(new_p, "clean_name.jpg", 22);
+        i2.category = CategoryId::PhotoVideo;
+        i2.date_taken = Some(dt_2022);
+
+        let groups = find_duplicates(
+            &[i2, i1],
+            KeepStrategy::BestQuality,
+            HashAlgorithm::Blake3,
+            64,
+            2,
+            false,
+        );
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].keep.path, old_p);
     }
 }

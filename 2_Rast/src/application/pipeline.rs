@@ -1,8 +1,8 @@
 use crate::domain::categories::{SKIP_DIRS, SKIP_FILES, genitive_month};
 use crate::domain::categorizer::Categorizer;
 use crate::domain::entities::{
-    AppSettings, CategoryId, CategoryStatsMap, ConflictStrategy, FileItem, LogLevel, PipelineStage,
-    SortResult,
+    AppSettings, CategoryId, CategoryStatsMap, ConfirmedDuplicate, ConflictStrategy, FileItem,
+    LogLevel, PipelineStage, SortResult,
 };
 use crate::domain::error::SorterError;
 use crate::infrastructure::cache::{CachedFileEntry, ScanCache};
@@ -16,6 +16,7 @@ use crate::infrastructure::fs_ops::{
 use crate::infrastructure::hardware::{PathHint, available_space_bytes_for};
 use crate::infrastructure::hasher::find_duplicates;
 use crate::infrastructure::metadata::read_media_date;
+use crate::infrastructure::report::write_archive_chronicle_html;
 use chrono::{DateTime, Datelike, Local};
 use jwalk::WalkDir;
 use rayon::prelude::*;
@@ -49,17 +50,42 @@ pub enum PipelineEvent {
         message: String,
     },
     Finished {
-        operation: PipelineOperation,
+        operation: PipelineOperationKind,
         result: Result<Box<SortResult>, String>,
     },
 }
 
+/// Lightweight operation tag reported in `PipelineEvent::Finished`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PipelineOperation {
+pub enum PipelineOperationKind {
     Scan,
-    Deduplicate,
+    FindDuplicates,
+    DeleteDuplicates,
     Sort,
     Undo,
+}
+
+/// Operation payload passed to `spawn_pipeline`.
+#[derive(Debug, Clone)]
+pub enum PipelineOperation {
+    Scan,
+    FindDuplicates,
+    DeleteDuplicates(Vec<ConfirmedDuplicate>),
+    Sort,
+    Undo,
+}
+
+impl PipelineOperation {
+    #[must_use]
+    const fn kind(&self) -> PipelineOperationKind {
+        match self {
+            Self::Scan => PipelineOperationKind::Scan,
+            Self::FindDuplicates => PipelineOperationKind::FindDuplicates,
+            Self::DeleteDuplicates(_) => PipelineOperationKind::DeleteDuplicates,
+            Self::Sort => PipelineOperationKind::Sort,
+            Self::Undo => PipelineOperationKind::Undo,
+        }
+    }
 }
 
 /// Thread-safe pause/cancel controls shared between UI and worker thread.
@@ -120,10 +146,10 @@ pub struct RuntimePaths {
     pub window_state_path: PathBuf,
 }
 
-/// Launches a background pipeline operation and returns a receiver for live events.
+/// Launches a background pipeline operation across one or more `source_dirs`.
 pub fn spawn_pipeline(
     operation: PipelineOperation,
-    source_dir: PathBuf,
+    source_dirs: Vec<PathBuf>,
     dest_dir: PathBuf,
     settings: AppSettings,
     paths: RuntimePaths,
@@ -132,15 +158,19 @@ pub fn spawn_pipeline(
 ) -> mpsc::Receiver<PipelineEvent> {
     let (tx, rx) = mpsc::channel();
     control.reset();
+    let kind = operation.kind();
 
     std::thread::spawn(move || {
         let outcome = match operation {
-            PipelineOperation::Scan => run_scan(&source_dir, &settings, &paths, &control, &tx),
-            PipelineOperation::Deduplicate => {
-                run_dedup(&source_dir, &settings, &paths, &control, &tx, cached_scan)
+            PipelineOperation::Scan => run_scan(&source_dirs, &settings, &paths, &control, &tx),
+            PipelineOperation::FindDuplicates => {
+                run_find_duplicates(&source_dirs, &settings, &paths, &control, &tx, cached_scan)
+            }
+            PipelineOperation::DeleteDuplicates(pending) => {
+                run_delete_confirmed_duplicates(&pending, &settings, &paths, &control, &tx)
             }
             PipelineOperation::Sort => run_full_sort(
-                &source_dir,
+                &source_dirs,
                 &dest_dir,
                 &settings,
                 &paths,
@@ -161,7 +191,7 @@ pub fn spawn_pipeline(
         };
 
         let _ = tx.send(PipelineEvent::Finished {
-            operation,
+            operation: kind,
             result: result_for_ui,
         });
     });
@@ -180,25 +210,33 @@ fn emit_progress(tx: &mpsc::Sender<PipelineEvent>, snap: ProgressSnapshot) {
     let _ = tx.send(PipelineEvent::Progress(Box::new(snap)));
 }
 
-/// Executes Step 1: fast directory walk + SQLite cache + parallel categorization & EXIF.
+/// Executes Step 1 across one or more `source_dirs`: early directory pruning,
+/// extension filtering before `stat()`, SQLite WAL cache, and bounded parallel classification/dates.
 pub fn run_scan(
-    source_dir: &Path,
+    source_dirs: &[PathBuf],
     settings: &AppSettings,
     paths: &RuntimePaths,
     control: &PipelineControl,
     tx: &mpsc::Sender<PipelineEvent>,
 ) -> Result<SortResult, SorterError> {
-    if !source_dir.is_dir() {
-        return Err(SorterError::PathNotFound(source_dir.to_path_buf()));
+    let valid_roots: Vec<PathBuf> = source_dirs
+        .iter()
+        .filter(|p| p.is_dir())
+        .cloned()
+        .collect();
+    if valid_roots.is_empty() {
+        let missing = source_dirs
+            .first()
+            .cloned()
+            .unwrap_or_else(|| PathBuf::from("."));
+        return Err(SorterError::PathNotFound(missing));
     }
 
     let started = Instant::now();
     let _ = tx.send(PipelineEvent::StageChanged(PipelineStage::Scanning));
-    emit_log(
-        tx,
-        LogLevel::Info,
-        format!("Начата опись склада: {}", source_dir.display()),
-    );
+    for root in &valid_roots {
+        emit_log(tx, LogLevel::Info, format!("Начата опись склада: {}", root.display()));
+    }
 
     let excluded: HashSet<String> = settings
         .excluded_extensions
@@ -207,81 +245,86 @@ pub fn run_scan(
         .filter(|s| !s.is_empty())
         .collect();
 
-    let skip_sys = settings.skip_system_files;
-    let mut walker = WalkDir::new(source_dir)
-        .skip_hidden(false)
-        .follow_links(false)
-        .process_read_dir(move |_depth, _path, _state, children| {
-            // Early directory pruning (Zed/ignore style): never descend into skipped directories.
-            for entry in children.iter_mut().flatten() {
-                if entry.file_type.is_dir() {
-                    let lower = entry.file_name.to_string_lossy().to_ascii_lowercase();
-                    if SKIP_DIRS.contains(&lower.as_str())
-                        || (skip_sys && lower.starts_with('.'))
-                    {
-                        entry.read_children_path = None;
-                    }
-                }
-            }
-        });
-    if settings.max_scan_depth > 0 {
-        walker = walker.max_depth(settings.max_scan_depth);
-    }
-
     let max_bytes = if settings.max_file_size_mb > 0 {
         Some(settings.max_file_size_mb.saturating_mul(1024 * 1024))
     } else {
         None
     };
 
+    let mut seen_paths: HashSet<PathBuf> = HashSet::new();
     let mut raw_paths: Vec<RawScannedFile> = Vec::new();
-    let mut discovered_bytes = 0_u64;
+    let skip_sys = settings.skip_system_files;
 
-    for entry in walker.into_iter().flatten() {
-        control.wait_if_paused()?;
-        let path = entry.path();
-        if entry.file_type().is_dir() {
-            continue;
+    for source_dir in &valid_roots {
+        let mut walker = WalkDir::new(source_dir)
+            .skip_hidden(false)
+            .follow_links(false)
+            .process_read_dir(move |_depth, _path, _state, children| {
+                for entry in children.iter_mut().flatten() {
+                    if entry.file_type.is_dir() {
+                        let lower = entry.file_name.to_string_lossy().to_ascii_lowercase();
+                        if SKIP_DIRS.contains(&lower.as_str())
+                            || (skip_sys && lower.starts_with('.'))
+                        {
+                            entry.read_children_path = None;
+                        }
+                    }
+                }
+            });
+        if settings.max_scan_depth > 0 {
+            walker = walker.max_depth(settings.max_scan_depth);
         }
-        if is_skipped_path(source_dir, &path, settings.skip_system_files) {
-            continue;
+
+        for entry in walker.into_iter().flatten() {
+            control.wait_if_paused()?;
+            let path = entry.path();
+            if entry.file_type().is_dir() {
+                continue;
+            }
+            if is_skipped_path(source_dir, &path, settings.skip_system_files) {
+                continue;
+            }
+            // Check excluded extensions BEFORE calling metadata()
+            let ext = Categorizer::extract_extension(
+                path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+            );
+            if !ext.is_empty() && excluded.contains(&ext) {
+                continue;
+            }
+            if !seen_paths.insert(path.clone()) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let size = meta.len();
+            if let Some(limit) = max_bytes
+                && size > limit
+            {
+                continue;
+            }
+            let modified_sys = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            let created_sys = meta.created().unwrap_or(modified_sys);
+            let mtime_secs = modified_sys
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            raw_paths.push(RawScannedFile {
+                source_root: source_dir.clone(),
+                path,
+                size,
+                modified: DateTime::<Local>::from(modified_sys),
+                created: DateTime::<Local>::from(created_sys),
+                mtime_secs,
+            });
         }
-        // Check excluded extensions BEFORE calling metadata() to avoid wasted OS stat() calls
-        let ext = Categorizer::extract_extension(
-            path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
-        );
-        if !ext.is_empty() && excluded.contains(&ext) {
-            continue;
-        }
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        let size = meta.len();
-        if let Some(limit) = max_bytes
-            && size > limit
-        {
-            continue;
-        }
-        let modified_sys = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        let created_sys = meta.created().unwrap_or(modified_sys);
-        let mtime_secs = modified_sys
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0);
-        discovered_bytes = discovered_bytes.saturating_add(size);
-        raw_paths.push(RawScannedFile {
-            path,
-            size,
-            modified: DateTime::<Local>::from(modified_sys),
-            created: DateTime::<Local>::from(created_sys),
-            mtime_secs,
-        });
     }
 
     let total = raw_paths.len();
     let categorizer = Categorizer::new(&settings.custom_extension_rules);
+    let cache_key_root = &valid_roots[0];
     let mut cache = if settings.enable_cache {
-        ScanCache::open_for_folder(&paths.cache_dir, source_dir).ok()
+        ScanCache::open_for_folder(&paths.cache_dir, cache_key_root).ok()
     } else {
         None
     };
@@ -318,13 +361,7 @@ pub fn run_scan(
                     },
                 );
             }
-            cached_items.push(build_file_item(
-                source_dir,
-                raw,
-                hit.category,
-                hit.subcategory,
-                hit.date_taken,
-            ));
+            cached_items.push(build_file_item(raw, hit.category, hit.subcategory, hit.date_taken));
             continue;
         }
         if idx % 150 == 0 || idx + 1 == total {
@@ -347,7 +384,6 @@ pub fn run_scan(
         uncached.push(raw);
     }
 
-    // Parallel classification + EXIF/MP4/Audio reading bounded by settings.thread_count
     let classify_par = || {
         uncached
             .into_par_iter()
@@ -358,12 +394,12 @@ pub fn run_scan(
                     detect_mime,
                 );
                 let date_taken = if cat.is_media() {
-                    read_media_date(&raw.path, settings.preserve_exif, raw.modified)
+                    read_media_date(&raw.path, settings.preserve_exif, raw.modified, raw.created)
                 } else {
                     None
                 };
                 let mtime_secs = raw.mtime_secs;
-                let item = build_file_item(source_dir, raw, cat, sub, date_taken);
+                let item = build_file_item(raw, cat, sub, date_taken);
                 (item, mtime_secs)
             })
             .collect::<Vec<(FileItem, f64)>>()
@@ -435,9 +471,9 @@ pub fn run_scan(
     })
 }
 
-/// Executes Scan (or reuses cached scan) + 3-stage Deduplication.
-pub fn run_dedup(
-    source_dir: &Path,
+/// Step 1 of two-step dedup: scans (or reuses scan) and finds 100% duplicates WITHOUT deleting them.
+pub fn run_find_duplicates(
+    source_dirs: &[PathBuf],
     settings: &AppSettings,
     paths: &RuntimePaths,
     control: &PipelineControl,
@@ -453,13 +489,138 @@ pub fn run_dedup(
             );
             result_from_scanned(items)
         }
-        _ => run_scan(source_dir, settings, paths, control, tx)?,
+        _ => run_scan(source_dirs, settings, paths, control, tx)?,
     };
-    dedup_items(&mut result, settings, paths, control, tx)?;
+
+    control.wait_if_paused()?;
+    let _ = tx.send(PipelineEvent::StageChanged(PipelineStage::Deduplicating));
+    emit_log(
+        tx,
+        LogLevel::Info,
+        format!("Поиск 100% копий ({})...", settings.hash_algorithm.label()),
+    );
+
+    let groups = find_duplicates(
+        &result.scanned_files,
+        settings.duplicate_keep_strategy,
+        settings.hash_algorithm,
+        settings.io_buffer_size_kb,
+        settings.thread_count,
+        settings.protect_unknown_from_dedup,
+    );
+
+    let mut pending = Vec::new();
+    let mut total_bytes = 0_u64;
+    for group in groups {
+        for dupe in group.duplicates {
+            total_bytes = total_bytes.saturating_add(dupe.size);
+            pending.push(ConfirmedDuplicate {
+                keep_path: group.keep.path.clone(),
+                dupe_path: dupe.path,
+                size: dupe.size,
+                name: dupe.name,
+            });
+        }
+    }
+
+    result.duplicates_found = pending.len();
+    result.duplicates_size_bytes = total_bytes;
+    result.pending_duplicates = pending;
+
+    emit_log(
+        tx,
+        LogLevel::Info,
+        format!(
+            "Найдено 100% копий: {} (ожидают подтверждения «Да, удалить копии»).",
+            result.duplicates_found
+        ),
+    );
     Ok(result)
 }
 
-fn dedup_items(
+/// Step 2 of two-step dedup: deletes confirmed 100% duplicates after user clicked "Да, удалить копии".
+pub fn run_delete_confirmed_duplicates(
+    pending: &[ConfirmedDuplicate],
+    settings: &AppSettings,
+    paths: &RuntimePaths,
+    control: &PipelineControl,
+    tx: &mpsc::Sender<PipelineEvent>,
+) -> Result<SortResult, SorterError> {
+    let _ = tx.send(PipelineEvent::StageChanged(PipelineStage::Deduplicating));
+    let total = pending.len();
+    let mut result = SortResult {
+        duplicates_found: total,
+        duplicates_size_bytes: pending.iter().map(|d| d.size).sum(),
+        ..SortResult::default()
+    };
+
+    for (idx, dupe) in pending.iter().enumerate() {
+        control.wait_if_paused()?;
+        emit_progress(
+            tx,
+            ProgressSnapshot {
+                stage: PipelineStage::Deduplicating,
+                processed: idx + 1,
+                total: total.max(1),
+                current_path: dupe.dupe_path.to_string_lossy().into_owned(),
+                bytes_processed: result.duplicates_size_bytes,
+                speed_mb_s: 0.0,
+                moved: 0,
+                dupes_found: total,
+                live_stats: None,
+            },
+        );
+
+        if settings.read_only_mode || settings.preview_mode {
+            continue;
+        }
+        if settings.backup_before_duplicate_removal {
+            let backup_root = if settings.backup_folder.trim().is_empty() {
+                dupe.dupe_path
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join("_BACKUP_DUPES")
+            } else {
+                PathBuf::from(settings.backup_folder.trim()).join("_BACKUP_DUPES")
+            };
+            let _ = copy_with_buffer(&dupe.dupe_path, &backup_root.join(&dupe.name), settings.io_buffer_size_kb);
+        }
+
+        match remove_file_safe(&dupe.dupe_path, settings.use_recycle_bin) {
+            Ok(()) => {
+                result.duplicates_removed += 1;
+                result.space_saved_bytes = result.space_saved_bytes.saturating_add(dupe.size);
+                let _ = log_deleted_duplicate(
+                    &paths.log_dir,
+                    &dupe.dupe_path,
+                    &dupe.keep_path,
+                    dupe.size,
+                    settings.use_recycle_bin,
+                );
+            }
+            Err(err) => {
+                result.errors_count += 1;
+                result
+                    .error_files
+                    .push(format!("{}: {err}", dupe.dupe_path.display()));
+            }
+        }
+    }
+
+    emit_log(
+        tx,
+        LogLevel::Success,
+        format!(
+            "Удалено 100% копий: {} из {} (сбережено {:.2} МБ)",
+            result.duplicates_removed,
+            total,
+            result.space_saved_bytes as f64 / (1024.0 * 1024.0)
+        ),
+    );
+    Ok(result)
+}
+
+fn dedup_items_inline(
     result: &mut SortResult,
     settings: &AppSettings,
     paths: &RuntimePaths,
@@ -472,10 +633,7 @@ fn dedup_items(
     emit_log(
         tx,
         LogLevel::Info,
-        format!(
-            "Запуск отсева двойников ({})...",
-            settings.hash_algorithm.label()
-        ),
+        format!("Отсев 100% двойников ({})...", settings.hash_algorithm.label()),
     );
 
     let groups = find_duplicates(
@@ -488,13 +646,12 @@ fn dedup_items(
     );
 
     let total_dupes: usize = groups.iter().map(|g| g.duplicates.len()).sum();
-    let total_dupe_bytes: u64 = groups
+    result.duplicates_found = total_dupes;
+    result.duplicates_size_bytes = groups
         .iter()
         .flat_map(|g| g.duplicates.iter())
         .map(|d| d.size)
         .sum();
-    result.duplicates_found = total_dupes;
-    result.duplicates_size_bytes = total_dupe_bytes;
 
     let mut doomed_paths = HashSet::new();
     let mut processed = 0_usize;
@@ -521,20 +678,11 @@ fn dedup_items(
                 },
             );
 
-            if settings.remove_duplicates && !settings.read_only_mode && !settings.preview_mode {
-                if settings.backup_before_duplicate_removal {
-                    let backup_root = if settings.backup_folder.trim().is_empty() {
-                        dupe.path
-                            .parent()
-                            .unwrap_or_else(|| Path::new("."))
-                            .join("_BACKUP_DUPES")
-                    } else {
-                        PathBuf::from(settings.backup_folder.trim()).join("_BACKUP_DUPES")
-                    };
-                    let backup_dst = backup_root.join(&dupe.name);
-                    let _ = copy_with_buffer(&dupe.path, &backup_dst, settings.io_buffer_size_kb);
-                }
-
+            if settings.remove_duplicates
+                && !settings.copy_instead_of_move
+                && !settings.read_only_mode
+                && !settings.preview_mode
+            {
                 match remove_file_safe(&dupe.path, settings.use_recycle_bin) {
                     Ok(()) => {
                         result.duplicates_removed += 1;
@@ -554,13 +702,11 @@ fn dedup_items(
                         result
                             .error_files
                             .push(format!("{}: {err}", dupe.path.display()));
-                        emit_log(
-                            tx,
-                            LogLevel::Warning,
-                            format!("Не удалось удалить двойник {}: {err}", dupe.path.display()),
-                        );
                     }
                 }
+            } else {
+                // In safe copy mode, skip copying duplicates into archive while preserving originals!
+                doomed_paths.insert(dupe.path.clone());
             }
         }
     }
@@ -574,23 +720,12 @@ fn dedup_items(
         result.total_files = result.scanned_files.len();
         result.total_size_bytes = bytes;
     }
-
-    emit_log(
-        tx,
-        LogLevel::Success,
-        format!(
-            "Отсев завершён: найдено {} двойников, удалено {} (сбережено {:.2} МБ)",
-            result.duplicates_found,
-            result.duplicates_removed,
-            result.space_saved_bytes as f64 / (1024.0 * 1024.0)
-        ),
-    );
     Ok(())
 }
 
-/// Executes full 3-stage pipeline: Scan (or cached) -> Deduplicate (optional) -> Sort.
+/// Executes full pipeline across `source_dirs`: Scan -> Dedup -> Move or Safe Copy (+ sidecars + HTML report).
 pub fn run_full_sort(
-    source_dir: &Path,
+    source_dirs: &[PathBuf],
     dest_dir: &Path,
     settings: &AppSettings,
     paths: &RuntimePaths,
@@ -598,7 +733,11 @@ pub fn run_full_sort(
     tx: &mpsc::Sender<PipelineEvent>,
     cached_scan: Option<Vec<FileItem>>,
 ) -> Result<SortResult, SorterError> {
-    if is_system_protected_path(dest_dir) || is_forbidden_sort_nesting(source_dir, dest_dir) {
+    if is_system_protected_path(dest_dir)
+        || source_dirs
+            .iter()
+            .any(|src| is_forbidden_sort_nesting(src, dest_dir))
+    {
         return Err(SorterError::UnsafeDestination(dest_dir.to_path_buf()));
     }
 
@@ -612,14 +751,13 @@ pub fn run_full_sort(
             );
             result_from_scanned(items)
         }
-        _ => run_scan(source_dir, settings, paths, control, tx)?,
+        _ => run_scan(source_dirs, settings, paths, control, tx)?,
     };
 
     if settings.remove_duplicates {
-        dedup_items(&mut result, settings, paths, control, tx)?;
+        dedup_items_inline(&mut result, settings, paths, control, tx)?;
     }
 
-    // Free space pre-check (skipped during preview / read-only)
     if !settings.preview_mode && !settings.read_only_mode {
         let required_bytes = (result.total_size_bytes as f64 * 1.2) as u64
             + settings.min_free_space_mb.saturating_mul(1024 * 1024);
@@ -635,9 +773,32 @@ pub fn run_full_sort(
     }
 
     let _ = tx.send(PipelineEvent::StageChanged(PipelineStage::Sorting));
+    if settings.copy_instead_of_move {
+        emit_log(
+            tx,
+            LogLevel::Info,
+            "Включён режим «Безопасное копирование»: исходные файлы останутся нетронутыми.",
+        );
+    }
+
     let session_id = format!("sess_{}", Local::now().format("%Y%m%d_%H%M%S"));
     result.session_id = Some(session_id.clone());
     result.destination_path = Some(dest_dir.to_path_buf());
+
+    // Identify standalone camera sidecars (.moi, .thm, .xmp) whose main media file is in the scan
+    // so they are transferred cleanly together with their parent media file.
+    let media_stems: HashSet<(PathBuf, String)> = result
+        .scanned_files
+        .iter()
+        .filter(|f| {
+            f.category.is_media() && !matches!(f.extension.as_str(), "moi" | "thm" | "xmp")
+        })
+        .filter_map(|f| {
+            let parent = f.path.parent()?.to_path_buf();
+            let stem = f.path.file_stem()?.to_str()?.to_ascii_lowercase();
+            Some((parent, stem))
+        })
+        .collect();
 
     let total = result.scanned_files.len();
     let reserved = Mutex::new(HashSet::<PathBuf>::new());
@@ -667,6 +828,17 @@ pub fn run_full_sort(
 
         if item.path.starts_with(dest_dir) {
             result.files_skipped += 1;
+            continue;
+        }
+
+        // Skip standalone sidecar if its parent media file is handled in this batch
+        if matches!(item.extension.as_str(), "moi" | "thm" | "xmp")
+            && let (Some(parent), Some(stem)) = (
+                item.path.parent(),
+                item.path.file_stem().and_then(|s| s.to_str()),
+            )
+            && media_stems.contains(&(parent.to_path_buf(), stem.to_ascii_lowercase()))
+        {
             continue;
         }
 
@@ -708,14 +880,13 @@ pub fn run_full_sort(
             continue;
         }
 
-        if settings.backup_before_processing {
+        if settings.backup_before_processing && !settings.copy_instead_of_move {
             let backup_root = if settings.backup_folder.trim().is_empty() {
                 dest_dir.join("_BACKUP")
             } else {
                 PathBuf::from(settings.backup_folder.trim())
             };
-            let backup_target = backup_root.join(&item.name);
-            let _ = copy_with_buffer(&item.path, &backup_target, settings.io_buffer_size_kb);
+            let _ = copy_with_buffer(&item.path, &backup_root.join(&item.name), settings.io_buffer_size_kb);
         }
 
         if let Some(parent) = target.parent() {
@@ -729,25 +900,41 @@ pub fn run_full_sort(
 
         let overwrite =
             matches!(settings.conflict_strategy, ConflictStrategy::Overwrite) && target.exists();
-        match move_file_safe(&item.path, &target, overwrite, settings.io_buffer_size_kb) {
+        let transfer_res = if settings.copy_instead_of_move {
+            copy_with_buffer(&item.path, &target, settings.io_buffer_size_kb)
+        } else {
+            move_file_safe(&item.path, &target, overwrite, settings.io_buffer_size_kb)
+        };
+
+        match transfer_res {
             Ok(()) => {
                 if overwrite {
                     result.files_overwritten += 1;
                 } else {
                     result.files_moved += 1;
                 }
-                let _ = append_journal_record(
-                    &paths.log_dir,
-                    &JournalRecord {
-                        timestamp: Local::now().to_rfc3339(),
-                        session_id: session_id.clone(),
-                        op: "move".to_owned(),
-                        src: Some(item.path.to_string_lossy().into_owned()),
-                        dst: Some(target.to_string_lossy().into_owned()),
-                    },
-                );
-                if let Ok(mut hist) = moved_history.lock() {
-                    hist.push((item.path.clone(), target.clone()));
+                if item.category.is_media() {
+                    transfer_camera_sidecars(
+                        &item.path,
+                        &target,
+                        settings.copy_instead_of_move,
+                        settings.io_buffer_size_kb,
+                    );
+                }
+                if !settings.copy_instead_of_move {
+                    let _ = append_journal_record(
+                        &paths.log_dir,
+                        &JournalRecord {
+                            timestamp: Local::now().to_rfc3339(),
+                            session_id: session_id.clone(),
+                            op: "move".to_owned(),
+                            src: Some(item.path.to_string_lossy().into_owned()),
+                            dst: Some(target.to_string_lossy().into_owned()),
+                        },
+                    );
+                    if let Ok(mut hist) = moved_history.lock() {
+                        hist.push((item.path.clone(), target.clone()));
+                    }
                 }
                 if settings.save_original_locations
                     && let Ok(mut orig) = original_map.lock()
@@ -766,9 +953,9 @@ pub fn run_full_sort(
                 emit_log(
                     tx,
                     LogLevel::Error,
-                    format!("Сбой перемещения {}: {err}", item.path.display()),
+                    format!("Сбой переноса {}: {err}", item.path.display()),
                 );
-                if settings.rollback_on_error {
+                if settings.rollback_on_error && !settings.copy_instead_of_move {
                     if let Ok(hist) = moved_history.lock() {
                         for (src, dst) in hist.iter().rev() {
                             let _ = move_file_safe(dst, src, false, settings.io_buffer_size_kb);
@@ -792,16 +979,22 @@ pub fn run_full_sort(
     }
 
     if settings.remove_empty_dirs
+        && !settings.copy_instead_of_move
         && !settings.preview_mode
         && !settings.read_only_mode
         && !result.rolled_back
     {
-        let cleaned = remove_empty_subdirectories(source_dir);
+        let mut cleaned = 0_usize;
+        for src in source_dirs {
+            if src.is_dir() {
+                cleaned += remove_empty_subdirectories(src);
+            }
+        }
         if cleaned > 0 {
             emit_log(
                 tx,
                 LogLevel::Info,
-                format!("Очищено пустых подпапок в складе: {cleaned}"),
+                format!("Очищено пустых подпапок в складах: {cleaned}"),
             );
         }
     }
@@ -809,6 +1002,18 @@ pub fn run_full_sort(
     result.duration_seconds = started.elapsed().as_secs_f64().max(0.001);
     result.average_speed_mb_per_sec =
         (result.total_size_bytes as f64 / (1024.0 * 1024.0)) / result.duration_seconds;
+
+    if !settings.preview_mode
+        && !settings.read_only_mode
+        && !result.rolled_back
+        && let Ok(chronicle) = write_archive_chronicle_html(dest_dir, &result)
+    {
+        emit_log(
+            tx,
+            LogLevel::Info,
+            format!("Создана «Летопись архива»: {}", chronicle.display()),
+        );
+    }
 
     emit_log(
         tx,
@@ -819,6 +1024,27 @@ pub fn run_full_sort(
         ),
     );
     Ok(result)
+}
+
+/// Transfers sibling camera sidecars (`.MOI`, `.THM`, `.XMP`) alongside the main media file.
+pub fn transfer_camera_sidecars(src_media: &Path, dst_media: &Path, copy_mode: bool, buffer_kb: usize) {
+    let Some(dst_parent) = dst_media.parent() else {
+        return;
+    };
+    let Some(dst_stem) = dst_media.file_stem().and_then(|s| s.to_str()) else {
+        return;
+    };
+    for ext in ["MOI", "moi", "THM", "thm", "XMP", "xmp"] {
+        let sidecar_src = src_media.with_extension(ext);
+        if sidecar_src.is_file() {
+            let sidecar_dst = dst_parent.join(format!("{dst_stem}.{ext}"));
+            let _ = if copy_mode {
+                copy_with_buffer(&sidecar_src, &sidecar_dst, buffer_kb)
+            } else {
+                move_file_safe(&sidecar_src, &sidecar_dst, false, buffer_kb)
+            };
+        }
+    }
 }
 
 /// Reverses the most recent non-undone sort session from `file_operations.jsonl`.
@@ -896,7 +1122,7 @@ pub fn compute_target_path(item: &FileItem, dest_root: &Path, settings: &AppSett
     if item.category.is_media() {
         let now_year = Local::now().year();
         if let Some(dt) = item.date_taken
-            && dt.year() >= 1970
+            && dt.year() >= 1990
             && dt.year() <= now_year + 1
         {
             let year_dir = cat_dir.join(format!("{:04}", dt.year()));
@@ -917,7 +1143,7 @@ pub fn compute_target_path(item: &FileItem, dest_root: &Path, settings: &AppSett
         }
         return cat_dir
             .join(format!("{now_year:04}"))
-            .join("📅 Без даты")
+            .join("📅 Проверить дату")
             .join(safe_name);
     }
 
@@ -967,6 +1193,7 @@ fn result_from_scanned(items: Vec<FileItem>) -> SortResult {
 }
 
 struct RawScannedFile {
+    source_root: PathBuf,
     path: PathBuf,
     size: u64,
     modified: DateTime<Local>,
@@ -975,7 +1202,6 @@ struct RawScannedFile {
 }
 
 fn build_file_item(
-    source_root: &Path,
     raw: RawScannedFile,
     category: CategoryId,
     subcategory: String,
@@ -991,7 +1217,7 @@ fn build_file_item(
     let relative_parent = raw
         .path
         .parent()
-        .and_then(|p| p.strip_prefix(source_root).ok())
+        .and_then(|p| p.strip_prefix(&raw.source_root).ok())
         .filter(|p| !p.as_os_str().is_empty())
         .map(Path::to_path_buf);
 
@@ -1071,13 +1297,21 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
+    fn test_paths(root: &Path) -> RuntimePaths {
+        RuntimePaths {
+            cache_dir: root.join("cache"),
+            log_dir: root.join("logs"),
+            settings_path: root.join("settings.json"),
+            presets_dir: root.join("presets"),
+            window_state_path: root.join("window_state.json"),
+        }
+    }
+
     #[test]
     fn sort_and_undo_roundtrip_works() {
         let root = TempDir::new().expect("tempdir");
         let src = root.path().join("src");
         let dst = root.path().join("dst");
-        let cache = root.path().join("cache");
-        let logs = root.path().join("logs");
         std::fs::create_dir_all(&src).expect("mkdir src");
         std::fs::create_dir_all(&dst).expect("mkdir dst");
 
@@ -1092,23 +1326,26 @@ mod tests {
             ..AppSettings::default()
         };
 
-        let paths = RuntimePaths {
-            cache_dir: cache,
-            log_dir: logs,
-            settings_path: root.path().join("settings.json"),
-            presets_dir: root.path().join("presets"),
-            window_state_path: root.path().join("window_state.json"),
-        };
+        let paths = test_paths(root.path());
         let control = PipelineControl::default();
         let (tx, _rx) = mpsc::channel();
 
-        let sort_res =
-            run_full_sort(&src, &dst, &settings, &paths, &control, &tx, None).expect("sort");
+        let sort_res = run_full_sort(
+            &[src],
+            &dst,
+            &settings,
+            &paths,
+            &control,
+            &tx,
+            None,
+        )
+        .expect("sort");
         assert_eq!(sort_res.files_moved, 2);
         assert!(!f1.exists());
         assert!(!f2.exists());
         assert!(dst.join("Документы").join("PDF").join("report.pdf").exists());
         assert!(dst.join("Код").join("Исходный код").join("main.rs").exists());
+        assert!(dst.join("_Летопись_архива.html").exists());
 
         let undo_res = run_undo(&paths, &control, &tx).expect("undo");
         assert_eq!(undo_res.files_moved, 2);
@@ -1139,20 +1376,128 @@ mod tests {
         std::fs::write(nm.join("index.js"), b"module.exports = 1").expect("write nm");
         std::fs::write(git.join("blob"), b"gitdata").expect("write git");
 
-        let paths = RuntimePaths {
-            cache_dir: root.path().join("cache"),
-            log_dir: root.path().join("logs"),
-            settings_path: root.path().join("settings.json"),
-            presets_dir: root.path().join("presets"),
-            window_state_path: root.path().join("window_state.json"),
-        };
         let settings = AppSettings {
             enable_cache: false,
             ..AppSettings::default()
         };
         let (tx, _rx) = mpsc::channel();
-        let res = run_scan(&src, &settings, &paths, &PipelineControl::default(), &tx).expect("scan");
+        let res = run_scan(
+            &[src],
+            &settings,
+            &test_paths(root.path()),
+            &PipelineControl::default(),
+            &tx,
+        )
+        .expect("scan");
         assert_eq!(res.total_files, 1);
         assert_eq!(res.scanned_files[0].name, "notes.txt");
+    }
+
+    #[test]
+    fn copy_instead_of_move_preserves_sources() {
+        let root = TempDir::new().expect("tempdir");
+        let src = root.path().join("src");
+        let dst = root.path().join("dst");
+        std::fs::create_dir_all(&src).expect("mkdir");
+        let f = src.join("keep_me.txt");
+        std::fs::write(&f, b"important family text").expect("write");
+
+        let settings = AppSettings {
+            copy_instead_of_move: true,
+            remove_duplicates: false,
+            save_original_locations: false,
+            ..AppSettings::default()
+        };
+        let (tx, _rx) = mpsc::channel();
+        let res = run_full_sort(
+            &[src],
+            &dst,
+            &settings,
+            &test_paths(root.path()),
+            &PipelineControl::default(),
+            &tx,
+            None,
+        )
+        .expect("copy sort");
+        assert_eq!(res.files_moved, 1);
+        assert!(f.exists());
+        assert!(dst.join("Документы").join("Текстовые документы").join("keep_me.txt").exists());
+    }
+
+    #[test]
+    fn scans_and_deduplicates_across_multiple_sources() {
+        let root = TempDir::new().expect("tempdir");
+        let s1 = root.path().join("disk_c");
+        let s2 = root.path().join("disk_d");
+        std::fs::create_dir_all(&s1).expect("mkdir s1");
+        std::fs::create_dir_all(&s2).expect("mkdir s2");
+        std::fs::write(s1.join("doc_orig.txt"), b"identical-cross-drive-data").expect("w1");
+        std::fs::write(s2.join("doc_orig (1).txt"), b"identical-cross-drive-data").expect("w2");
+
+        let settings = AppSettings {
+            enable_cache: false,
+            ..AppSettings::default()
+        };
+        let (tx, _rx) = mpsc::channel();
+        let res = run_find_duplicates(
+            &[s1, s2],
+            &settings,
+            &test_paths(root.path()),
+            &PipelineControl::default(),
+            &tx,
+            None,
+        )
+        .expect("find dupes");
+        assert_eq!(res.total_files, 2);
+        assert_eq!(res.duplicates_found, 1);
+        assert_eq!(res.pending_duplicates.len(), 1);
+    }
+
+    #[test]
+    fn transfers_moi_sidecar_alongside_mod_video() {
+        let root = TempDir::new().expect("tempdir");
+        let src = root.path().join("cam");
+        let dst = root.path().join("archive");
+        std::fs::create_dir_all(&src).expect("mkdir");
+        let mod_file = src.join("MOV001.MOD");
+        let moi_file = src.join("MOV001.MOI");
+        // MPEG-2 Program Stream header so detector classifies .MOD as video
+        std::fs::write(&mod_file, [0x00, 0x00, 0x01, 0xBA, 0x21, 0x00, 0x01, 0x00]).expect("mod");
+        let mut moi = [0_u8; 16];
+        let yr = 2009_u16.to_be_bytes();
+        moi[6] = yr[0];
+        moi[7] = yr[1];
+        moi[8] = 6;
+        moi[9] = 15;
+        moi[10] = 11;
+        moi[11] = 22;
+        std::fs::write(&moi_file, moi).expect("moi");
+
+        let settings = AppSettings {
+            remove_duplicates: false,
+            save_original_locations: false,
+            rename_media: false,
+            enable_cache: false,
+            ..AppSettings::default()
+        };
+        let (tx, _rx) = mpsc::channel();
+        run_full_sort(
+            &[src],
+            &dst,
+            &settings,
+            &test_paths(root.path()),
+            &PipelineControl::default(),
+            &tx,
+            None,
+        )
+        .expect("sort cam");
+
+        let target_dir = dst
+            .join("Фото и Видео")
+            .join("2009")
+            .join("06_Июня")
+            .join("15");
+        assert!(target_dir.join("MOV001.MOD").exists());
+        assert!(target_dir.join("MOV001.MOI").exists());
     }
 }

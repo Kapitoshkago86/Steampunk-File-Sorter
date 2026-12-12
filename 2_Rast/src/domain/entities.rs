@@ -167,9 +167,9 @@ impl ConflictStrategy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum HashAlgorithm {
-    #[default]
     #[serde(alias = "xxhash")]
     XxHash64,
+    #[default]
     #[serde(alias = "blake3")]
     Blake3,
     #[serde(alias = "sha256")]
@@ -207,6 +207,7 @@ pub struct AppSettings {
     pub preserve_exif: bool,
     pub keep_subfolders: bool,
     pub remove_empty_dirs: bool,
+    pub copy_instead_of_move: bool,
     pub preview_mode: bool,
     pub backup_before_processing: bool,
     pub rollback_on_error: bool,
@@ -261,6 +262,7 @@ impl Default for AppSettings {
             preserve_exif: true,
             keep_subfolders: true,
             remove_empty_dirs: false,
+            copy_instead_of_move: false,
             preview_mode: false,
             backup_before_processing: false,
             rollback_on_error: false,
@@ -271,7 +273,7 @@ impl Default for AppSettings {
             thread_count: 8,
             io_buffer_size_kb: 128,
             use_gpu: false,
-            hash_algorithm: HashAlgorithm::XxHash64,
+            hash_algorithm: HashAlgorithm::Blake3,
             max_path_length: 260,
             auto_shorten_long_paths: true,
             skip_system_files: false,
@@ -312,6 +314,15 @@ impl Default for AppSettings {
 /// Summary statistics for a category `(count, total_bytes)`.
 pub type CategoryStatsMap = BTreeMap<CategoryId, (usize, u64)>;
 
+/// A verified 100% byte-identical duplicate queued for explicit user confirmation.
+#[derive(Debug, Clone)]
+pub struct ConfirmedDuplicate {
+    pub keep_path: PathBuf,
+    pub dupe_path: PathBuf,
+    pub size: u64,
+    pub name: String,
+}
+
 /// Result returned by scan / deduplicate / sort / undo operations.
 #[derive(Debug, Clone, Default)]
 pub struct SortResult {
@@ -332,6 +343,7 @@ pub struct SortResult {
     pub destination_path: Option<PathBuf>,
     pub category_stats: CategoryStatsMap,
     pub scanned_files: Vec<FileItem>,
+    pub pending_duplicates: Vec<ConfirmedDuplicate>,
     pub rolled_back: bool,
     pub cancelled: bool,
     pub session_id: Option<String>,

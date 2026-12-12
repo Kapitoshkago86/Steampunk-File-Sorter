@@ -1,5 +1,6 @@
 use crate::application::pipeline::{
-    PipelineControl, PipelineEvent, PipelineOperation, RuntimePaths, spawn_pipeline,
+    PipelineControl, PipelineEvent, PipelineOperation, PipelineOperationKind, RuntimePaths,
+    spawn_pipeline,
 };
 use crate::domain::entities::{
     AppSettings, CategoryId, HardwareInfo, LampState, LocomotiveState, LogEntry, LogLevel,
@@ -7,7 +8,7 @@ use crate::domain::entities::{
 };
 use crate::infrastructure::fs_ops::is_forbidden_sort_nesting;
 use crate::infrastructure::hardware::{HardwareMonitor, apply_hardware_auto_tuning};
-use crate::infrastructure::inspector::{InspectionReport, spawn_quality_inspection};
+use crate::infrastructure::inspector::{InspectionReport, export_doubtful_files, spawn_quality_inspection};
 use crate::infrastructure::settings::{
     WindowState, load_settings, play_sound_notification, save_settings_atomic, save_window_state,
 };
@@ -43,6 +44,7 @@ use std::time::{Duration, Instant};
 /// Main eframe application implementing the 1:1 Steampunk Analytical Engine UI (`2 Rast`).
 pub struct SteampunkSorterApp {
     source_path: String,
+    extra_sources: Vec<String>,
     dest_path: String,
     cached_scan_source: Option<String>,
     settings: AppSettings,
@@ -125,6 +127,7 @@ impl SteampunkSorterApp {
 
         Self {
             source_path: initial_source.unwrap_or_default(),
+            extra_sources: Vec::new(),
             dest_path: String::new(),
             cached_scan_source: None,
             settings,
@@ -164,13 +167,34 @@ impl SteampunkSorterApp {
         self.worker_rx.is_some()
     }
 
+    fn all_sources(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if !self.source_path.trim().is_empty() {
+            out.push(PathBuf::from(self.source_path.trim()));
+        }
+        for s in &self.extra_sources {
+            if !s.trim().is_empty() {
+                out.push(PathBuf::from(s.trim()));
+            }
+        }
+        out
+    }
+
+    fn sources_cache_key(&self) -> String {
+        let mut parts = vec![self.source_path.trim().to_owned()];
+        parts.extend(self.extra_sources.iter().map(|s| s.trim().to_owned()));
+        parts.join("|")
+    }
+
     fn has_forbidden_nesting(&self) -> bool {
-        let s = self.source_path.trim();
         let d = self.dest_path.trim();
-        if s.is_empty() || d.is_empty() {
+        if d.is_empty() {
             return false;
         }
-        is_forbidden_sort_nesting(&PathBuf::from(s), &PathBuf::from(d))
+        let dst = PathBuf::from(d);
+        self.all_sources()
+            .iter()
+            .any(|src| is_forbidden_sort_nesting(src, &dst))
     }
 
     fn push_log(&mut self, level: LogLevel, message: impl Into<String>) {
@@ -189,9 +213,13 @@ impl SteampunkSorterApp {
         if self.is_busy() {
             return;
         }
-        let src = PathBuf::from(self.source_path.trim());
+        let sources = self.all_sources();
+        let is_undo_or_delete = matches!(
+            op,
+            PipelineOperation::Undo | PipelineOperation::DeleteDuplicates(_)
+        );
 
-        if op != PipelineOperation::Undo && !src.is_dir() {
+        if !is_undo_or_delete && !sources.iter().any(|p| p.is_dir()) {
             self.push_log(
                 LogLevel::Warning,
                 "Укажите существующую папку «Склад отправления».",
@@ -199,9 +227,10 @@ impl SteampunkSorterApp {
             return;
         }
 
-        if op == PipelineOperation::Sort {
+        if matches!(op, PipelineOperation::Sort) {
             if self.dest_path.trim().is_empty()
-                && let Some(parent) = src.parent()
+                && let Some(first) = sources.first()
+                && let Some(parent) = first.parent()
             {
                 let auto_dst =
                     parent.join(format!("Sorted_{}", Local::now().format("%Y%m%d_%H%M")));
@@ -224,9 +253,10 @@ impl SteampunkSorterApp {
         }
 
         let dst = PathBuf::from(self.dest_path.trim());
-        let reusable_scan = if op != PipelineOperation::Scan
-            && op != PipelineOperation::Undo
-            && self.cached_scan_source.as_deref() == Some(self.source_path.trim())
+        let cache_key = self.sources_cache_key();
+        let reusable_scan = if !matches!(op, PipelineOperation::Scan)
+            && !is_undo_or_delete
+            && self.cached_scan_source.as_deref() == Some(cache_key.as_str())
             && !self.result.scanned_files.is_empty()
         {
             Some(self.result.scanned_files.clone())
@@ -234,14 +264,14 @@ impl SteampunkSorterApp {
             None
         };
 
-        if op == PipelineOperation::Scan {
+        if matches!(op, PipelineOperation::Scan) {
             self.scan_progress = 0.0;
             self.dedup_progress = 0.0;
             self.sort_progress = 0.0;
             self.scan_sublabel.clear();
             self.dedup_sublabel.clear();
             self.sort_sublabel.clear();
-        } else if op != PipelineOperation::Undo {
+        } else if !is_undo_or_delete {
             if reusable_scan.is_none() {
                 self.scan_progress = 0.0;
                 self.scan_sublabel.clear();
@@ -258,7 +288,7 @@ impl SteampunkSorterApp {
         self.op_started_at = Some(Instant::now());
         self.worker_rx = Some(spawn_pipeline(
             op,
-            src,
+            sources,
             dst,
             self.settings.clone(),
             self.paths.clone(),
@@ -426,18 +456,60 @@ impl SteampunkSorterApp {
                             } else {
                                 self.stage = PipelineStage::Completed;
                                 match operation {
-                                    PipelineOperation::Scan => {
+                                    PipelineOperationKind::Scan => {
                                         self.scan_progress = 1.0;
-                                        self.cached_scan_source =
-                                            Some(self.source_path.trim().to_owned());
+                                        self.cached_scan_source = Some(self.sources_cache_key());
                                     }
-                                    PipelineOperation::Deduplicate => {
+                                    PipelineOperationKind::FindDuplicates => {
                                         self.scan_progress = 1.0;
                                         self.dedup_progress = 1.0;
-                                        self.cached_scan_source =
-                                            Some(self.source_path.trim().to_owned());
+                                        self.cached_scan_source = Some(self.sources_cache_key());
+                                        if res.pending_duplicates.is_empty() {
+                                            self.dialogs.modal = Some(SteamModal {
+                                                title: "Двойников не обнаружено".to_owned(),
+                                                body: "100% побайтовых копий среди описанных файлов не найдено."
+                                                    .to_owned(),
+                                                is_error: false,
+                                                confirm_action: None,
+                                            });
+                                        } else {
+                                            self.dialogs.modal = Some(SteamModal {
+                                                title: "Подтверждение удаления 100% копий".to_owned(),
+                                                body: format!(
+                                                    "Найдено стопроцентных побайтовых копий: {} (объём {}).\nОригиналы (с самой ранней датой) будут сохранены.\nУдалить найденные копии в Корзину?",
+                                                    res.pending_duplicates.len(),
+                                                    format_bytes(res.duplicates_size_bytes)
+                                                ),
+                                                is_error: false,
+                                                confirm_action: Some(
+                                                    ModalConfirmKind::ConfirmDeleteDuplicates,
+                                                ),
+                                            });
+                                        }
                                     }
-                                    PipelineOperation::Sort => {
+                                    PipelineOperationKind::DeleteDuplicates => {
+                                        self.dedup_progress = 1.0;
+                                        self.cached_scan_source = None;
+                                        self.result.duplicates_removed = res.duplicates_removed;
+                                        self.result.space_saved_bytes = res.space_saved_bytes;
+                                        self.result.pending_duplicates.clear();
+                                        self.dialogs.modal = Some(SteamModal {
+                                            title: "Копии удалены".to_owned(),
+                                            body: format!(
+                                                "Удалено 100% копий: {} (освобождено {}).\nОшибок: {}",
+                                                res.duplicates_removed,
+                                                format_bytes(res.space_saved_bytes),
+                                                res.errors_count
+                                            ),
+                                            is_error: res.errors_count > 0,
+                                            confirm_action: None,
+                                        });
+                                        if self.settings.sound_notifications {
+                                            play_sound_notification(res.errors_count > 0);
+                                        }
+                                        continue;
+                                    }
+                                    PipelineOperationKind::Sort => {
                                         self.scan_progress = 1.0;
                                         if self.settings.remove_duplicates {
                                             self.dedup_progress = 1.0;
@@ -459,7 +531,7 @@ impl SteampunkSorterApp {
                                             confirm_action: None,
                                         });
                                     }
-                                    PipelineOperation::Undo => {
+                                    PipelineOperationKind::Undo => {
                                         self.sort_progress = 1.0;
                                         self.cached_scan_source = None;
                                         self.dialogs.modal = Some(SteamModal {
@@ -852,7 +924,7 @@ impl SteampunkSorterApp {
                     ui,
                     "КАРТОТЕКА",
                     SteamStyle::Brass,
-                    Vec2::new(112.0, 26.0),
+                    Vec2::new(84.0, 26.0),
                     !busy,
                 )
                 .clicked()
@@ -861,15 +933,48 @@ impl SteampunkSorterApp {
                     self.source_path = p.to_string_lossy().into_owned();
                     self.cached_scan_source = None;
                 }
-                if steam_button(ui, "ТОМ", SteamStyle::Dark, Vec2::new(66.0, 26.0), !busy).clicked()
+                if steam_button(ui, "+ СКЛАД", SteamStyle::Teal, Vec2::new(72.0, 26.0), !busy)
+                    .on_hover_text("Добавить ещё одну папку/диск для общего разбора и поиска перекрёстных копий")
+                    .clicked()
+                    && let Some(p) = rfd::FileDialog::new().pick_folder()
+                {
+                    let s = p.to_string_lossy().into_owned();
+                    if s != self.source_path && !self.extra_sources.contains(&s) {
+                        self.extra_sources.push(s);
+                        self.cached_scan_source = None;
+                    }
+                }
+                if steam_button(ui, "ТОМ", SteamStyle::Dark, Vec2::new(46.0, 26.0), !busy).clicked()
                 {
                     self.drive_picker_open = !self.drive_picker_open;
                 }
-                if steam_button(ui, "✕", SteamStyle::Dark, Vec2::new(34.0, 26.0), !busy).clicked() {
+                if steam_button(ui, "✕", SteamStyle::Dark, Vec2::new(28.0, 26.0), !busy).clicked() {
                     self.source_path.clear();
+                    self.extra_sources.clear();
                     self.cached_scan_source = None;
                 }
             });
+            if !self.extra_sources.is_empty() {
+                ui.add_space(3.0);
+                let mut remove_idx = None;
+                for (idx, path_str) in self.extra_sources.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("+ {path_str}"))
+                                .monospace()
+                                .size(9.5)
+                                .color(C::LED_TEAL),
+                        );
+                        if !busy && ui.small_button("✕").clicked() {
+                            remove_idx = Some(idx);
+                        }
+                    });
+                }
+                if let Some(i) = remove_idx {
+                    self.extra_sources.remove(i);
+                    self.cached_scan_source = None;
+                }
+            }
             if self.drive_picker_open {
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
@@ -1022,8 +1127,13 @@ impl SteampunkSorterApp {
             )
             .clicked()
             {
-                self.start_operation(PipelineOperation::Deduplicate);
+                self.start_operation(PipelineOperation::FindDuplicates);
             }
+            ui.add_space(3.0);
+            ui.checkbox(
+                &mut self.settings.copy_instead_of_move,
+                "Безопасное копирование (исходники не трогать)",
+            );
             ui.add_space(4.0);
             if steam_button(
                 ui,
@@ -1486,8 +1596,40 @@ impl eframe::App for SteampunkSorterApp {
                 let _ = save_settings_atomic(&self.paths.settings_path, &self.settings);
                 self.start_operation(PipelineOperation::Sort);
             }
+            DialogAction::ConfirmDeleteDuplicates => {
+                let pending = std::mem::take(&mut self.result.pending_duplicates);
+                if !pending.is_empty() {
+                    self.start_operation(PipelineOperation::DeleteDuplicates(pending));
+                }
+            }
             DialogAction::ConfirmUndo => {
                 self.start_operation(PipelineOperation::Undo);
+            }
+            DialogAction::ExportDoubtfulFiles => {
+                if let Some(report) = &self.dialogs.inspection_report {
+                    let dst = if self.dest_path.trim().is_empty() {
+                        PathBuf::from(self.source_path.trim())
+                    } else {
+                        PathBuf::from(self.dest_path.trim())
+                    };
+                    if dst.as_os_str().is_empty() {
+                        self.push_log(
+                            LogLevel::Warning,
+                            "Укажите «Архив назначения» для сохранения папки «Сомнительные файлы».",
+                        );
+                    } else if let Ok(copied) =
+                        export_doubtful_files(report, &dst, self.settings.io_buffer_size_kb)
+                    {
+                        self.push_log(
+                            LogLevel::Success,
+                            format!(
+                                "Скопировано {} спорных файлов в «{}\\Сомнительные файлы».",
+                                copied,
+                                dst.display()
+                            ),
+                        );
+                    }
+                }
             }
             DialogAction::RunQualityInspection => {
                 if !self.result.scanned_files.is_empty() && self.inspection_rx.is_none() {

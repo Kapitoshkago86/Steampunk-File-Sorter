@@ -64,6 +64,7 @@ pub struct SteamModal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModalConfirmKind {
     StartLargeSort,
+    ConfirmDeleteDuplicates,
     ConfirmUndo,
     ConfirmClearLogs,
 }
@@ -120,8 +121,10 @@ pub enum DialogAction {
     ApplyRecommendedSettings,
     SaveSettings(AppSettings),
     ConfirmStartSort,
+    ConfirmDeleteDuplicates,
     ConfirmUndo,
     RunQualityInspection,
+    ExportDoubtfulFiles,
     ClearLogs,
     ExportLogsCsv,
     ExportLogsHtml,
@@ -507,6 +510,7 @@ impl DialogsState {
                                 ui.checkbox(&mut s.use_recycle_bin, "Удалять дубликаты в Корзину (безопасно)");
                                 ui.checkbox(&mut s.protect_unknown_from_dedup, "Не удалять неизвестные файлы при отсеве");
                                 ui.checkbox(&mut s.keep_subfolders, "Сохранять структуру подпапок для общих файлов");
+                                ui.checkbox(&mut s.copy_instead_of_move, "Безопасное копирование (исходники не трогать)");
                                 ui.checkbox(&mut s.remove_empty_dirs, "Удалять пустые подпапки после сортировки (осторожно)");
                                 ui.checkbox(&mut s.preview_mode, "Режим осмотра (Dry-run без перемещения)");
                                 ui.checkbox(&mut s.read_only_mode, "Строгий режим только чтения");
@@ -1212,19 +1216,29 @@ impl DialogsState {
                 if let Some(report) = &self.inspection_report {
                     ui.label(
                         egui::RichText::new(format!(
-                            "Проверено фото: {} | Проверено архивов: {} | Групп похожих фото: {} | Битых файлов: {}",
+                            "Фото: {} | Архивы: {} | Похожих фото: {} | Споры имён: {} | Битых: {}",
                             report.checked_images,
                             report.checked_archives,
                             report.similar_groups.len(),
+                            report.same_name_groups.len(),
                             report.broken_files.len()
                         ))
                         .monospace()
                         .size(11.0)
                         .color(C::TXT_GOLD),
                     );
+                    if !report.similar_groups.is_empty() || !report.same_name_groups.is_empty() {
+                        ui.add_space(4.0);
+                        if ui
+                            .button("📁 Сложить спорные в папку «Сомнительные файлы»")
+                            .clicked()
+                        {
+                            action = Some(DialogAction::ExportDoubtfulFiles);
+                        }
+                    }
                     ui.add_space(4.0);
 
-                    egui::ScrollArea::vertical().max_height(335.0).show(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height(315.0).show(ui, |ui| {
                         ui.label(
                             egui::RichText::new("Похожие изображения (перцептивный dHash):")
                                 .strong()
@@ -1253,6 +1267,37 @@ impl DialogsState {
                                                 m.path.display()
                                             ))
                                             .size(10.5)
+                                            .color(C::TXT_PARCH),
+                                        );
+                                    }
+                                });
+                            }
+                        }
+
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new("Одинаковые имена при разном размере/содержимом:")
+                                .strong()
+                                .color(C::LED_AMBER),
+                        );
+                        if report.same_name_groups.is_empty() {
+                            ui.label("Конфликтов имён не найдено.");
+                        } else {
+                            for (idx, g) in report.same_name_groups.iter().enumerate().take(60) {
+                                ui.group(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!("Имя #{}: {}", idx + 1, g.name))
+                                            .strong()
+                                            .color(C::TXT_GOLD),
+                                    );
+                                    for f in &g.files {
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "  • {} — {}",
+                                                format_bytes(f.size),
+                                                f.path.display()
+                                            ))
+                                            .size(10.0)
                                             .color(C::TXT_PARCH),
                                         );
                                     }
@@ -1347,10 +1392,18 @@ impl DialogsState {
                         if ui.button("ОТМЕНА").clicked() {
                             close = true;
                         }
-                        if ui.button("✓ ПОДТВЕРДИТЬ").clicked() {
+                        let confirm_lbl = if kind == ModalConfirmKind::ConfirmDeleteDuplicates {
+                            "✓ Да, удалить копии"
+                        } else {
+                            "✓ ПОДТВЕРДИТЬ"
+                        };
+                        if ui.button(confirm_lbl).clicked() {
                             close = true;
                             action = Some(match kind {
                                 ModalConfirmKind::StartLargeSort => DialogAction::ConfirmStartSort,
+                                ModalConfirmKind::ConfirmDeleteDuplicates => {
+                                    DialogAction::ConfirmDeleteDuplicates
+                                }
                                 ModalConfirmKind::ConfirmUndo => DialogAction::ConfirmUndo,
                                 ModalConfirmKind::ConfirmClearLogs => DialogAction::ClearLogs,
                             });

@@ -71,24 +71,27 @@ pub fn lookup_extension(lower_ext: &str) -> Option<(CategoryId, &'static str)> {
         "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "apng" | "gif" | "bmp" | "dib" | "tiff"
         | "tif" | "webp" | "heic" | "heif" | "avif" | "jxl" | "ico" | "icns" | "cur"
         | "ani" | "qoi" | "bpg" | "flif" | "fpx" | "jp2" | "j2k" | "jpx" | "tga" | "pcx"
-        | "dds" | "hdr" | "exr" | "pbm" | "pgm" | "ppm" | "pnm" => {
+        | "dds" | "hdr" | "exr" | "pbm" | "pgm" | "ppm" | "pnm" | "mpo" | "jps" | "pcd"
+        | "thm" => {
             Some((CategoryId::PhotoVideo, "Фотографии"))
         }
         // RAW photo
         "cr2" | "cr3" | "crw" | "nef" | "nrw" | "arw" | "srf" | "sr2" | "raf" | "raw"
         | "rw2" | "rwl" | "dng" | "orf" | "x3f" | "erf" | "pef" | "srw" | "mrw" | "dcr"
-        | "kdc" | "3fr" | "mos" | "iiq" => Some((CategoryId::PhotoVideo, "RAW-фото")),
+        | "kdc" | "3fr" | "mos" | "iiq" | "mef" | "mdc" | "fff" | "bay" | "cap" | "eip"
+        | "gpr" | "pxn" | "rwz" => Some((CategoryId::PhotoVideo, "RAW-фото")),
         // Vector & light graphics
         "psd" | "psb" | "xcf" | "svg" | "svgz" | "ai" | "eps" | "cdr" | "sketch" | "wmf"
         | "emf" => Some((CategoryId::PhotoVideo, "Графика и вектор")),
-        // Video
+        // Video (including vintage MiniDV / DVD / camcorder formats)
         "mp4" | "m4v" | "mp4v" | "avi" | "mkv" | "mk3d" | "mov" | "qt" | "wmv" | "flv"
         | "f4v" | "webm" | "3gp" | "3gpp" | "3g2" | "3gpp2" | "mts" | "m2ts" | "m2t"
         | "mxf" | "vob" | "mpeg" | "mpg" | "mpe" | "m1v" | "m2v" | "asf" | "rm"
         | "rmvb" | "ogv" | "ogm" | "dv" | "swf" | "divx" | "xvid" | "hevc" | "h264"
         | "h265" | "av1" | "tod" | "mjpeg" | "mjpg" | "braw" | "r3d" | "ari" | "prores"
         | "gifv" | "insv" | "insp" | "lrf" | "wtv" | "dvr-ms" | "y4m" | "ivf" | "nut"
-        | "ifo" | "bup" => Some((CategoryId::PhotoVideo, "Видео")),
+        | "ifo" | "bup" | "vro" | "dif" | "trp" | "tp" | "rec" | "amv" | "nsv" | "svi"
+        | "mpv" | "moi" => Some((CategoryId::PhotoVideo, "Видео")),
 
         // Text documents
         "txt" | "text" | "rtf" | "doc" | "docx" | "docm" | "dot" | "dotx" | "odt" | "fodt"
